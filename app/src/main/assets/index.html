@@ -82,7 +82,7 @@ function saveTrade(kind){
  for(const line of lines){const p=db.products.find(x=>x.id===line.productId);if(!p)return alert('পণ্য পাওয়া যায়নি');if(kind==='sale'&&Number(p.stock||0)<line.qty)return alert(p.name+' এর স্টক পর্যাপ্ত নয়');}
  lines.forEach(line=>{const p=db.products.find(x=>x.id===line.productId);p.stock=Number(p.stock||0)+(kind==='sale'?-line.qty:line.qty);if(kind==='buy'){p.buy=line.price;}});
  const note=lines.map(x=>x.name+' × '+x.qty+' '+x.unit+' @ '+money(x.price)).join(' ; '),unpaid=total-paid;
- if(unpaid>0)db.tx.push({id:Date.now().toString(),pid,type:kind==='sale'?'gave':'got',amount:unpaid,note:(kind==='sale'?'বাকি বিক্রি: ':'বাকি কেনা: ')+note,date,kind:kind==='sale'?'product_sale':'product_purchase',items:lines.map(x=>({...x})),total,paid});
+ db.tx.push({id:Date.now().toString(),pid,type:kind==='sale'?'gave':'got',amount:total,note:(kind==='sale'?'মোট বিক্রি: ':'মোট কেনাকাটা: ')+note,date,kind:kind==='sale'?'product_sale':'product_purchase',items:lines.map(x=>({...x})),total,paid});
  if(paid>0)db.tx.push({id:(Date.now()+2).toString(),pid,type:kind==='sale'?'got':'gave',amount:paid,note:(kind==='sale'?'বিক্রির টাকা গ্রহণ: ':'সরবরাহকারীকে পরিশোধ: ')+note,date,kind:'payment',total,paid});
  if(paid>0)db.cash.push({id:(Date.now()+1).toString(),type:kind==='sale'?'sale':'buy',amount:paid,note:person.name+' — '+note,date,personId:pid,items:lines.map(x=>({...x}))});
  tradeLines[kind]=[];$(kind==='sale'?'salePaid':'buyPaid').value='0';tradeRefresh(kind);save();fillTradeSelects();alert((kind==='sale'?'বিক্রি':'কেনাকাটা')+' সংরক্ষণ হয়েছে: '+money(total));
