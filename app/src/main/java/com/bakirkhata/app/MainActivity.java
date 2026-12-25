@@ -1,34 +1,6 @@
 package com.bakirkhata.app;
-
-import android.app.Activity;
-import android.os.Bundle;
-import android.content.Intent;
-import android.net.Uri;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
-
-public class MainActivity extends Activity {
-    @Override
-    public void onCreate(Bundle state) {
-        super.onCreate(state);
-        WebView web = new WebView(this);
-        setContentView(web);
-        web.getSettings().setJavaScriptEnabled(true);
-        web.getSettings().setDomStorageEnabled(true);
-        web.setWebChromeClient(new WebChromeClient());
-        web.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                Uri uri = request.getUrl();
-                if ("file".equals(uri.getScheme())) return false;
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                } catch (Exception ignored) { }
-                return true;
-            }
-        });
-        web.loadUrl("file:///android_asset/index.html");
-    }
+import android.app.Activity; import android.os.Bundle; import android.content.Intent; import android.net.Uri; import android.webkit.JavascriptInterface; import android.webkit.WebChromeClient; import android.webkit.WebResourceRequest; import android.webkit.WebView; import android.webkit.WebViewClient; import com.journeyapps.barcodescanner.CaptureActivity; import com.google.zxing.integration.android.IntentIntegrator; import com.google.zxing.integration.android.IntentResult;
+public class MainActivity extends Activity { private WebView web;
+@Override public void onCreate(Bundle state){super.onCreate(state);web=new WebView(this);setContentView(web);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.addJavascriptInterface(new Object(){@JavascriptInterface public void scanBarcode(){runOnUiThread(()->new IntentIntegrator(MainActivity.this).setCaptureActivity(CaptureActivity.class).setDesiredBarcodeFormats(IntentIntegrator.ALL_CODE_TYPES).setPrompt("বারকোড স্ক্যান করুন").setBeepEnabled(true).setOrientationLocked(false).initiateScan());}},"Android");web.setWebChromeClient(new WebChromeClient());web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){Uri uri=request.getUrl();if("file".equals(uri.getScheme()))return false;try{startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception ignored){}return true;}});web.loadUrl("file:///android_asset/index.html");}
+@Override protected void onActivityResult(int requestCode,int resultCode,Intent data){IntentResult result=IntentIntegrator.parseActivityResult(requestCode,resultCode,data);if(result!=null){if(result.getContents()!=null&&web!=null)web.evaluateJavascript("barcodeArrived("+org.json.JSONObject.quote(result.getContents())+")",null);return;}super.onActivityResult(requestCode,resultCode,data);}
 }
