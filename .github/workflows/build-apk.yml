@@ -12,6 +12,18 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Check embedded JavaScript syntax
+        run: |
+          python3 - <<'PY'
+          import re
+          html = open('app/src/main/assets/index.html', encoding='utf-8').read()
+          match = re.search(r'<script>(.*?)</script>', html, re.S)
+          if not match:
+              raise SystemExit('No app script found')
+          open('/tmp/bakir-khata.js', 'w', encoding='utf-8').write(match.group(1))
+          PY
+          node --check /tmp/bakir-khata.js
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
