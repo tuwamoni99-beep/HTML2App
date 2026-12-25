@@ -3,7 +3,7 @@ name: Build Bakir Khata APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, native-android ]
 
 jobs:
   build:
