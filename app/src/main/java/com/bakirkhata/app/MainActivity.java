@@ -9,6 +9,8 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -130,6 +132,8 @@ public class MainActivity extends Activity {
         button("＋ নতুন সাপ্লায়ার", () -> showPartyForm("SUPPLIER"));
         button("পণ্যের তালিকা ও স্টক", this::showProducts);
         button("＋ নতুন পণ্য যোগ", this::showProductForm);
+        button("＋ কাস্টমারের কাছে বিক্রি", () -> showTransactionForm("SALE"));
+        button("＋ সাপ্লায়ারের কাছ থেকে ক্রয়", () -> showTransactionForm("PURCHASE"));
         page.addView(text("টাকা ও পয়সাসহ দশমিক অঙ্ক রাখা যাবে। এই পর্যায়ে কাস্টমার/সাপ্লায়ারের নাম, ফোন, ঠিকানা ও প্রারম্ভিক ব্যালেন্স ফোনে সংরক্ষণ হয়। ক্লাউড সিঙ্ক, বিক্রি, ক্রয়, স্টক ও ক্যাশবক্স এখনো সম্পূর্ণ হয়নি।", 13, false));
         button("লগআউট", () -> { auth.signOut(); storeId = null; showAuth(); });
     }
@@ -218,6 +222,76 @@ public class MainActivity extends Activity {
             page.addView(text("────────────────────────", 12, false));
         }
         button("＋ নতুন পণ্য", this::showProductForm);
+        button("হোমে ফিরুন", this::showHome);
+    }
+
+
+    private void showTransactionForm(String type) {
+        boolean sale = "SALE".equals(type);
+        java.util.List<LedgerDatabase.Party> parties = ledger.getParties(storeId, sale ? "CUSTOMER" : "SUPPLIER");
+        java.util.List<LedgerDatabase.Product> products = ledger.getProducts(storeId);
+        base(sale ? "কাস্টমারের কাছে বিক্রি" : "সাপ্লায়ারের কাছ থেকে ক্রয়",
+                "একটি পণ্য দিয়ে লেনদেন লিখুন। পরিমাণ অনুযায়ী স্টক স্বয়ংক্রিয়ভাবে " + (sale ? "কমবে।" : "বাড়বে।"));
+        if (parties.isEmpty()) {
+            page.addView(text(sale ? "আগে একজন কাস্টমার যোগ করুন।" : "আগে একজন সাপ্লায়ার যোগ করুন।", 15, false));
+            button(sale ? "কাস্টমার যোগ করুন" : "সাপ্লায়ার যোগ করুন",
+                    () -> showPartyForm(sale ? "CUSTOMER" : "SUPPLIER"));
+            button("হোমে ফিরুন", this::showHome); return;
+        }
+        if (products.isEmpty()) {
+            page.addView(text("আগে পণ্যের তালিকায় পণ্য যোগ করুন।", 15, false));
+            button("পণ্য যোগ করুন", this::showProductForm);
+            button("হোমে ফিরুন", this::showHome); return;
+        }
+        page.addView(text(sale ? "কাস্টমার নির্বাচন" : "সাপ্লায়ার নির্বাচন", 14, true));
+        Spinner partySpinner = new Spinner(this);
+        java.util.List<String> partyNames = new java.util.ArrayList<>();
+        for (LedgerDatabase.Party p : parties) partyNames.add(p.name + (p.phone == null || p.phone.isEmpty() ? "" : " • " + p.phone));
+        partySpinner.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, partyNames));
+        page.addView(partySpinner);
+        page.addView(text("পণ্য নির্বাচন", 14, true));
+        Spinner productSpinner = new Spinner(this);
+        java.util.List<String> productNames = new java.util.ArrayList<>();
+        for (LedgerDatabase.Product p : products) productNames.add(p.name + " • স্টক " + String.format(Locale.US, "%.2f", p.stock));
+        productSpinner.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, productNames));
+        page.addView(productSpinner);
+        EditText quantity = field("পরিমাণ", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        quantity.setText("1");
+        EditText price = field(sale ? "প্রতি এককের বিক্রয় মূল্য" : "প্রতি এককের ক্রয় মূল্য",
+                InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        price.setText(String.format(Locale.US, "%.2f", sale ? products.get(0).salePrice : products.get(0).purchasePrice));
+        productSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int position, long id) {
+                LedgerDatabase.Product p = products.get(position);
+                price.setText(String.format(Locale.US, "%.2f", sale ? p.salePrice : p.purchasePrice));
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        });
+        EditText paid = field("এখন কত টাকা দিল/নিল", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        paid.setText("0");
+        EditText note = field("নোট (ঐচ্ছিক)", InputType.TYPE_CLASS_TEXT);
+        button("লেনদেন সংরক্ষণ", () -> {
+            try {
+                LedgerDatabase.Party party = parties.get(partySpinner.getSelectedItemPosition());
+                LedgerDatabase.Product product = products.get(productSpinner.getSelectedItemPosition());
+                double qty = Double.parseDouble(quantity.getText().toString().trim());
+                double unitPrice = Double.parseDouble(price.getText().toString().trim());
+                double paidAmount = Double.parseDouble(paid.getText().toString().trim());
+                if (qty <= 0 || unitPrice < 0 || paidAmount < 0) {
+                    toast("পরিমাণ শূন্যের বেশি এবং টাকা ঋণাত্মক নয় হতে হবে"); return;
+                }
+                double total = qty * unitPrice;
+                if (paidAmount > total) { toast("পরিশোধের অঙ্ক মোট টাকার চেয়ে বেশি হতে পারবে না"); return; }
+                ledger.saveTransaction(UUID.randomUUID().toString(), storeId, party.id, type,
+                        product.id, product.name, qty, unitPrice, paidAmount,
+                        note.getText().toString().trim(), System.currentTimeMillis());
+                toast("লেনদেন সংরক্ষিত হয়েছে • মোট ৳" + String.format(Locale.US, "%.2f", total)
+                        + " • বাকি ৳" + String.format(Locale.US, "%.2f", total-paidAmount));
+                showHome();
+            } catch (Exception ex) {
+                toast(ex.getMessage() == null ? "লেনদেন সংরক্ষণ হয়নি" : ex.getMessage());
+            }
+        });
         button("হোমে ফিরুন", this::showHome);
     }
 
