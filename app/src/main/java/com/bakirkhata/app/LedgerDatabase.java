@@ -449,6 +449,15 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
                         String.valueOf(c.getDouble(5)), String.valueOf(c.getDouble(4)-c.getDouble(5)), c.getString(6));
             }
         }
+        // Preserve each purchased/sold product line in the backup, not only transaction totals.
+        try (Cursor c = db.rawQuery("SELECT i.id,t.type,t.occurred_at,i.product_name,i.quantity,i.unit_price,i.line_total,t.id,i.product_id FROM transaction_items i INNER JOIN transactions t ON t.id=i.transaction_id WHERE t.store_id=? ORDER BY t.occurred_at,i.id", new String[]{storeId})) {
+            while (c.moveToNext()) {
+                String itemType = "SALE".equals(c.getString(1)) ? "SALE_ITEM" : "PURCHASE_ITEM";
+                appendCsvRow(out, itemType, c.getString(0), dateCsv(c.getLong(2)), c.getString(3),
+                        "", "", "", "", String.valueOf(c.getDouble(4)), "", String.valueOf(c.getDouble(5)),
+                        "", String.valueOf(c.getDouble(6)), "", "", "transaction_id=" + c.getString(7) + "; product_id=" + c.getString(8));
+            }
+        }
         try (Cursor c = db.rawQuery("SELECT id,party_type,occurred_at,party_id,amount,note FROM party_payments WHERE store_id=? ORDER BY occurred_at", new String[]{storeId})) {
             while (c.moveToNext()) {
                 String partyName = "";
