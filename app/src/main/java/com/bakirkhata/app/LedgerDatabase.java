@@ -449,6 +449,18 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
                         String.valueOf(c.getDouble(5)), String.valueOf(c.getDouble(4)-c.getDouble(5)), c.getString(6));
             }
         }
+        try (Cursor c = db.rawQuery("SELECT id,party_type,occurred_at,party_id,amount,note FROM party_payments WHERE store_id=? ORDER BY occurred_at", new String[]{storeId})) {
+            while (c.moveToNext()) {
+                String partyName = "";
+                try (Cursor p = db.query("parties", new String[]{"name"}, "id=?",
+                        new String[]{c.getString(3)}, null, null, null)) {
+                    if (p.moveToFirst()) partyName = p.getString(0);
+                }
+                appendCsvRow(out, "CUSTOMER".equals(c.getString(1)) ? "CUSTOMER_RECEIPT" : "SUPPLIER_PAYMENT",
+                        c.getString(0), dateCsv(c.getLong(2)), partyName, "", "", "", "", "", "", "", "",
+                        "", String.valueOf(c.getDouble(4)), "", c.getString(5));
+            }
+        }
         try (Cursor c = db.rawQuery("SELECT id,type,occurred_at,amount,note FROM cash_entries WHERE store_id=? ORDER BY occurred_at", new String[]{storeId})) {
             while (c.moveToNext()) {
                 appendCsvRow(out, c.getString(1), c.getString(0), dateCsv(c.getLong(2)),
