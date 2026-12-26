@@ -143,6 +143,48 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
         return result;
     }
 
+    /** Save one sale/purchase line atomically with its stock movement. */
+    public long saveTransaction(String id, String storeId, String partyId, String type,
+                                String productId, String productName, double quantity,
+                                double unitPrice, double paid, String note, long now) {
+        if (!"SALE".equals(type) && !"PURCHASE".equals(type))
+            throw new IllegalArgumentException("Invalid transaction type");
+        if (quantity <= 0 || unitPrice < 0 || paid < 0)
+            throw new IllegalArgumentException("Invalid transaction amount");
+        double total = quantity * unitPrice;
+        if (paid > total) throw new IllegalArgumentException("Paid amount exceeds total");
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            double stock;
+            try (Cursor p = db.query("products", new String[]{"stock"}, "id=? AND store_id=?",
+                    new String[]{productId, storeId}, null, null, null)) {
+                if (!p.moveToFirst()) throw new IllegalStateException("Product not found");
+                stock = p.getDouble(0);
+            }
+            if ("SALE".equals(type) && stock < quantity)
+                throw new IllegalStateException("স্টকে পর্যাপ্ত পণ্য নেই");
+            ContentValues tx = new ContentValues();
+            tx.put("id", id); tx.put("store_id", storeId); tx.put("party_id", partyId);
+            tx.put("type", type); tx.put("total", total); tx.put("paid", paid);
+            tx.put("note", note); tx.put("occurred_at", now); tx.put("created_at", now);
+            tx.put("sync_state", "PENDING");
+            long inserted = db.insertOrThrow("transactions", null, tx);
+            ContentValues item = new ContentValues();
+            item.put("id", java.util.UUID.randomUUID().toString());
+            item.put("transaction_id", id); item.put("product_id", productId);
+            item.put("product_name", productName); item.put("quantity", quantity);
+            item.put("unit_price", unitPrice); item.put("line_total", total);
+            db.insertOrThrow("transaction_items", null, item);
+            ContentValues update = new ContentValues();
+            update.put("stock", "SALE".equals(type) ? stock - quantity : stock + quantity);
+            update.put("updated_at", now); update.put("sync_state", "PENDING");
+            db.update("products", update, "id=? AND store_id=?", new String[]{productId, storeId});
+            db.setTransactionSuccessful();
+            return inserted;
+        } finally { db.endTransaction(); }
+    }
+
     public static final class Product {
         public final String id, name, barcode, unit;
         public final double purchasePrice, salePrice, stock;
