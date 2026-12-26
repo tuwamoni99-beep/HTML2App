@@ -475,7 +475,7 @@ public class MainActivity extends Activity {
         cloud.collection("stores").document(storeId).collection(collection).get()
             .addOnSuccessListener(snapshot -> {
                 for (com.google.firebase.firestore.DocumentSnapshot doc : snapshot.getDocuments()) {
-                    java.util.Map<String,Object> data = doc.getData();
+                    java.util.Map<String,Object> data = new java.util.HashMap<>(doc.getData());
                     if (data != null) {
                         if (!data.containsKey("id")) data.put("id", doc.getId());
                         ledger.applyCloudDocument(collection, data);
