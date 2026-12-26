@@ -367,41 +367,45 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
     /** Export all local ledger tables for one store as a UTF-8 CSV backup. */
     public String exportCsv(String storeId) {
         StringBuilder out = new StringBuilder("\uFEFF");
-        out.append("record_type,id,date,name,phone,address,barcode,unit,quantity,purchase_price,sale_price,stock,total,paid,balance,note\\r\\n");
+        appendCsvRow(out, "record_type","id","date","name","phone","address","barcode","unit",
+                "quantity","purchase_price","sale_price","stock","total","paid","balance","note");
         SQLiteDatabase db = getReadableDatabase();
         try (Cursor c = db.rawQuery("SELECT id,type,name,phone,address,opening_balance,created_at FROM parties WHERE store_id=? ORDER BY type,name", new String[]{storeId})) {
             while (c.moveToNext()) {
-                out.append(csv("CUSTOMER".equals(c.getString(1)) ? "CUSTOMER" : "SUPPLIER")).append(',')
-                   .append(csv(c.getString(0))).append(',').append(csv(dateCsv(c.getLong(6)))).append(',')
-                   .append(csv(c.getString(2))).append(',').append(csv(c.getString(3))).append(',')
-                   .append(csv(c.getString(4))).append(",,,,,,,,,")
-                   .append(c.getDouble(5)).append(",").append(csv("প্রারম্ভিক ব্যালেন্স")).append("\\r\\n");
+                appendCsvRow(out, c.getString(1), c.getString(0), dateCsv(c.getLong(6)),
+                        c.getString(2), c.getString(3), c.getString(4), "", "", "", "", "", "",
+                        "", "", String.valueOf(c.getDouble(5)), "প্রারম্ভিক ব্যালেন্স");
             }
         }
         try (Cursor c = db.rawQuery("SELECT id,name,barcode,unit,purchase_price,sale_price,stock,updated_at FROM products WHERE store_id=? ORDER BY name", new String[]{storeId})) {
             while (c.moveToNext()) {
-                out.append("PRODUCT,").append(csv(c.getString(0))).append(',').append(csv(dateCsv(c.getLong(7))))
-                   .append(',').append(csv(c.getString(1))).append(",,,").append(csv(c.getString(2))).append(',')
-                   .append(csv(c.getString(3))).append(",,").append(c.getDouble(4)).append(',')
-                   .append(c.getDouble(5)).append(',').append(c.getDouble(6)).append(",,,,").append("\\r\\n");
+                appendCsvRow(out, "PRODUCT", c.getString(0), dateCsv(c.getLong(7)), c.getString(1),
+                        "", "", c.getString(2), c.getString(3), "", String.valueOf(c.getDouble(4)),
+                        String.valueOf(c.getDouble(5)), String.valueOf(c.getDouble(6)), "", "", "", "");
             }
         }
         try (Cursor c = db.rawQuery("SELECT t.id,t.type,t.occurred_at,COALESCE(p.name,''),t.total,t.paid,t.note FROM transactions t LEFT JOIN parties p ON p.id=t.party_id WHERE t.store_id=? ORDER BY t.occurred_at", new String[]{storeId})) {
             while (c.moveToNext()) {
-                out.append(csv(c.getString(1))).append(',').append(csv(c.getString(0))).append(',')
-                   .append(csv(dateCsv(c.getLong(2)))).append(',').append(csv(c.getString(3)))
-                   .append(",,,,,,,,,").append(c.getDouble(4)).append(',').append(c.getDouble(5)).append(',')
-                   .append(c.getDouble(4)-c.getDouble(5)).append(',').append(csv(c.getString(6))).append("\\r\\n");
+                appendCsvRow(out, c.getString(1), c.getString(0), dateCsv(c.getLong(2)), c.getString(3),
+                        "", "", "", "", "", "", "", "", String.valueOf(c.getDouble(4)),
+                        String.valueOf(c.getDouble(5)), String.valueOf(c.getDouble(4)-c.getDouble(5)), c.getString(6));
             }
         }
         try (Cursor c = db.rawQuery("SELECT id,type,occurred_at,amount,note FROM cash_entries WHERE store_id=? ORDER BY occurred_at", new String[]{storeId})) {
             while (c.moveToNext()) {
-                out.append("CASH_").append(csv(c.getString(1))).append(',').append(csv(c.getString(0))).append(',')
-                   .append(csv(dateCsv(c.getLong(2)))).append(",,,,,,,,,,,").append(c.getDouble(3))
-                   .append(",,").append(csv(c.getString(4))).append("\\r\\n");
+                appendCsvRow(out, c.getString(1), c.getString(0), dateCsv(c.getLong(2)),
+                        "", "", "", "", "", "", "", "", "", String.valueOf(c.getDouble(3)), "", "", c.getString(4));
             }
         }
         return out.toString();
+    }
+
+    private static void appendCsvRow(StringBuilder out, String... values) {
+        for (int i = 0; i < values.length; i++) {
+            if (i > 0) out.append(',');
+            out.append(csv(values[i]));
+        }
+        out.append("\r\n");
     }
 
     private static String dateCsv(long millis) {
