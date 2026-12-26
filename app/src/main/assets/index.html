@@ -2,9 +2,45 @@
 <html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><meta name="theme-color" content="#fff"><title>দোকান হিসাব</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f7f8fa;color:#20252b;font-family:system-ui,"Noto Sans Bengali",sans-serif}header{background:#fff;padding:18px 16px 12px;border-bottom:1px solid #eee}header input{font-size:21px;font-weight:800;border:0;padding:3px;width:100%;color:#20252b}main{max-width:760px;margin:auto;padding:14px 13px 90px}.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}.card,.panel,.item{background:#fff;border:1px solid #eee;border-radius:15px;padding:14px;margin:9px 0}.card small,.muted,.note{color:#737b84;font-size:12px}.card strong{display:block;font-size:22px;margin-top:5px}.red{color:#d94343!important}.green{color:#198754!important}.tabs{display:flex;gap:7px;overflow:auto;margin:14px 0;position:sticky;top:0;background:#f7f8fa;padding:5px 0;z-index:2}.tab,button{border:0;border-radius:11px;padding:11px 14px;background:#198754;color:white;font-weight:650;font:inherit}.tab{white-space:nowrap;background:#eceff1;color:#48515a}.tab.active{background:#20252b;color:white}.screen{display:none}.screen.active{display:block}input,select{width:100%;padding:12px;border:1px solid #dce1e5;border-radius:10px;margin:5px 0 11px;font:inherit;background:white}label{font-size:13px;color:#606a73}.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.itemtop{display:flex;justify-content:space-between;gap:8px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.actions button,.small{font-size:12px;padding:8px 10px}.secondary{background:#edf1f3;color:#37414a}.danger{background:#d94343;color:white}.softred{background:#fff0f0;color:#d94343}.softgreen{background:#eaf7ef;color:#198754}.hidden{display:none!important}.fab{position:fixed;right:20px;bottom:22px;border-radius:50%;width:58px;height:58px;font-size:28px;box-shadow:0 4px 15px #0002}.pill{display:inline-block;padding:3px 8px;border-radius:20px;background:#f0f2f4;font-size:11px}.modal{position:fixed;inset:0;background:#0006;display:flex;align-items:flex-end;justify-content:center;z-index:5}.modal>div{background:#fff;border-radius:20px 20px 0 0;padding:18px;width:100%;max-width:700px;max-height:85vh;overflow:auto}.transaction{border-bottom:1px solid #eee;padding:10px 0}.note{line-height:1.6}
+</style>
+<style id="modern-shop-redesign">
+:root{--ink:#172a24;--muted:#718078;--green:#176b4b;--green2:#e6f3ec;--gold:#e4ad4f;--line:#e7eee9;--paper:#f4f7f4}
+body{background:var(--paper);color:var(--ink);font-family:system-ui,"Noto Sans Bengali",sans-serif}
+header{background:linear-gradient(135deg,#123f31,#176b4b);color:#fff;padding:18px 17px 16px;border:0;border-radius:0 0 22px 22px;box-shadow:0 8px 24px #123f3120}
+header input{color:#fff!important;background:transparent!important;font-size:23px!important;font-weight:800;border:0!important;padding:2px 0!important}
+header .muted,header #ownerLabel{color:#d5e9dd!important}
+header input::placeholder{color:#d5e9dd}
+header select{background:#fff!important;color:#173c2f}
+main{padding:14px 13px 105px;max-width:760px}
+.cards{gap:11px}
+.card{border:1px solid var(--line);border-radius:18px;padding:15px;background:#fff;box-shadow:0 4px 14px #183c2b08;margin:6px 0}
+.card small{font-weight:650;letter-spacing:.1px;color:var(--muted)}
+.card strong{font-size:23px;margin-top:7px}
+.card:first-child{border-left:4px solid #d96b62}
+.card:nth-child(2){border-left:4px solid #249568}
+.panel,.item{background:#fff;border:1px solid var(--line);border-radius:17px;padding:15px;margin:11px 0;box-shadow:0 3px 12px #183c2b07}
+h3{font-size:18px;color:var(--ink);margin:12px 0}
+h4{font-size:15px;color:var(--green);margin:4px 0 12px}
+.tabs{position:fixed;z-index:4;left:0;right:0;bottom:0;margin:0;padding:8px 4px calc(8px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line);box-shadow:0 -6px 24px #183c2b10;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;overflow:visible}
+.tab{background:transparent;color:#7b8982;border-radius:12px;padding:5px 1px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;font-weight:700;white-space:nowrap;min-width:0}
+.tab .navicon{font-size:20px;line-height:22px;font-weight:800}
+.tab.active{background:var(--green2);color:var(--green)}
+button{background:var(--green);border-radius:12px;padding:11px 14px;font-weight:700}
+button.secondary{background:#edf3ef;color:#355448}
+button.danger{background:#c84c48;color:#fff}
+button.softgreen{background:#e6f3ec;color:#176b4b}
+input,select{border:1px solid #dce7df;border-radius:12px;padding:12px;background:#fff}
+input:focus,select:focus{outline:2px solid #b9dfc9;border-color:#62a982}
+label{color:#61736a;font-weight:650}
+.pill{background:#edf4ef;color:#41634f;padding:4px 9px}
+.transaction{border-color:var(--line)}
+.modal>div{border-radius:22px 22px 0 0;padding:20px}
+.fab{bottom:88px;background:var(--gold);color:#26372f;box-shadow:0 6px 20px #0002}
+.actions button{border-radius:10px}
+@media(min-width:650px){.tabs{left:50%;right:auto;transform:translateX(-50%);width:min(760px,100%);border-radius:18px 18px 0 0}.tab{font-size:12px}}
 </style></head><body><header><input id="store" value="বিসমিল্লাহ স্টোর" aria-label="দোকানের নাম"><div class="muted" id="subtitle">দোকানের বেচাকেনা, বাকি ও দৈনিক হিসাব</div><div class="row"><span id="ownerLabel" class="muted">মালিকের নাম</span><input id="owner" placeholder="দোকান মালিকের নাম" style="margin:4px 0"></div><div class="row"><button class="secondary small" onclick="toggleLanguage()" id="langBtn">English</button><select id="currency" style="margin:4px 0;max-width:150px" onchange="changeCurrency()"><option value="BDT">বাংলাদেশি টাকা (৳)</option><option value="USD">US Dollar ($)</option><option value="EUR">Euro (€)</option><option value="GBP">Pound (£)</option><option value="INR">Indian Rupee (₹)</option><option value="SAR">Saudi Riyal (﷼)</option><option value="AED">UAE Dirham (د.إ)</option></select></div></header><main>
 <div class="cards"><div class="card"><small>মোট পাবো</small><strong class="red" id="receivable">৳০</strong></div><div class="card"><small>মোট দেবো</small><strong class="green" id="payable">৳০</strong></div></div>
-<nav class="tabs"><button class="tab active" data-tab="ledger">টালি</button><button class="tab" data-tab="trade">বিক্রি/কেনা</button><button class="tab" data-tab="cash">ক্যাশবক্স</button><button class="tab" data-tab="products">পণ্য/স্ক্যান</button><button class="tab" data-tab="reports">রিপোর্ট</button><button class="tab" data-tab="settings">সেটিংস</button></nav>
+<nav class="tabs" aria-label="প্রধান মেনু"><button class="tab active" data-tab="ledger"><span class="navicon">⌂</span><span>হোম</span></button><button class="tab" data-tab="trade"><span class="navicon">🛒</span><span>বেচাকেনা</span></button><button class="tab" data-tab="products"><span class="navicon">▦</span><span>পণ্য</span></button><button class="tab" data-tab="cash"><span class="navicon">৳</span><span>ক্যাশ</span></button><button class="tab" data-tab="reports"><span class="navicon">▤</span><span>রিপোর্ট</span></button><button class="tab" data-tab="settings"><span class="navicon">⚙</span><span>সেটিংস</span></button></nav>
 <section id="ledger" class="screen active"><input id="search" placeholder="নাম বা মোবাইল নম্বর দিয়ে খুঁজুন"><div class="row"><h3>কাস্টমার</h3><button onclick="openPerson('customer')">+ কাস্টমার যোগ</button></div><div id="customers"></div><div class="row" style="margin-top:20px"><h3>সাপ্লায়ার</h3><button onclick="openPerson('supplier')">+ সাপ্লায়ার যোগ</button></div><div id="suppliers"></div><div id="people" class="hidden"></div></section>
 <section id="trade" class="screen"><h3>পণ্যসহ বিক্রি ও কেনাকাটা</h3>
 <div class="panel"><h4>কাস্টমারের কাছে বিক্রি</h4><label>কাস্টমার নির্বাচন</label><select id="salePerson"></select><label>পণ্য নির্বাচন</label><select id="saleItem"></select><div class="row"><div><label>পরিমাণ</label><input id="saleLineQty" type="number" min="0.001" step="any" value="1"></div><div><label>একক দাম</label><input id="saleLinePrice" type="number" min="0" step="any"></div></div><button onclick="addTradeLine('sale')">তালিকায় পণ্য যোগ</button><div id="saleLines"></div><p>মোট: <b id="saleTotal">৳০</b></p><label>এখন কাস্টমারের কাছ থেকে কত টাকা পেলেন?</label><input id="salePaid" type="number" min="0" step="any" value="0"><button onclick="saveTrade('sale')">বিক্রি সংরক্ষণ</button></div>
