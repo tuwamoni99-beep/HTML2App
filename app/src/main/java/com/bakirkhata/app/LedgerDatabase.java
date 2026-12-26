@@ -424,6 +424,123 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
         }
     }
 
+
+    /**
+     * Returns unsynced local records grouped by Firestore collection.
+     * Stable document IDs make retries idempotent after an interrupted upload.
+     */
+    public java.util.Map<String, java.util.List<java.util.Map<String, Object>>>
+            getPendingCloudDocuments(String storeId) {
+        java.util.Map<String, java.util.List<java.util.Map<String, Object>>> result =
+                new java.util.LinkedHashMap<>();
+        SQLiteDatabase db = getReadableDatabase();
+
+        java.util.List<java.util.Map<String, Object>> partyDocs = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+                "SELECT id,type,name,phone,address,opening_balance,created_at,updated_at " +
+                "FROM parties WHERE store_id=? AND sync_state='PENDING'",
+                new String[]{storeId})) {
+            while (c.moveToNext()) {
+                java.util.Map<String, Object> m = new java.util.HashMap<>();
+                m.put("id", c.getString(0)); m.put("storeId", storeId); m.put("type", c.getString(1));
+                m.put("name", c.getString(2)); m.put("phone", c.getString(3)); m.put("address", c.getString(4));
+                m.put("openingBalance", c.getDouble(5)); m.put("createdAt", c.getLong(6));
+                m.put("updatedAt", c.getLong(7)); partyDocs.add(m);
+            }
+        }
+        result.put("parties", partyDocs);
+
+        java.util.List<java.util.Map<String, Object>> productDocs = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+                "SELECT id,name,barcode,unit,purchase_price,sale_price,stock,created_at,updated_at " +
+                "FROM products WHERE store_id=? AND sync_state='PENDING'",
+                new String[]{storeId})) {
+            while (c.moveToNext()) {
+                java.util.Map<String, Object> m = new java.util.HashMap<>();
+                m.put("id", c.getString(0)); m.put("storeId", storeId); m.put("name", c.getString(1));
+                m.put("barcode", c.getString(2)); m.put("unit", c.getString(3));
+                m.put("purchasePrice", c.getDouble(4)); m.put("salePrice", c.getDouble(5));
+                m.put("stock", c.getDouble(6)); m.put("createdAt", c.getLong(7));
+                m.put("updatedAt", c.getLong(8)); productDocs.add(m);
+            }
+        }
+        result.put("products", productDocs);
+
+        java.util.List<java.util.Map<String, Object>> transactionDocs = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+                "SELECT id,party_id,type,total,paid,note,occurred_at,created_at " +
+                "FROM transactions WHERE store_id=? AND sync_state='PENDING'",
+                new String[]{storeId})) {
+            while (c.moveToNext()) {
+                String transactionId = c.getString(0);
+                java.util.Map<String, Object> m = new java.util.HashMap<>();
+                m.put("id", transactionId); m.put("storeId", storeId); m.put("partyId", c.getString(1));
+                m.put("type", c.getString(2)); m.put("total", c.getDouble(3)); m.put("paid", c.getDouble(4));
+                m.put("note", c.getString(5)); m.put("occurredAt", c.getLong(6)); m.put("createdAt", c.getLong(7));
+                java.util.List<java.util.Map<String, Object>> itemDocs = new ArrayList<>();
+                try (Cursor item = db.rawQuery(
+                        "SELECT id,product_id,product_name,quantity,unit_price,line_total " +
+                        "FROM transaction_items WHERE transaction_id=? ORDER BY id",
+                        new String[]{transactionId})) {
+                    while (item.moveToNext()) {
+                        java.util.Map<String, Object> line = new java.util.HashMap<>();
+                        line.put("id", item.getString(0)); line.put("productId", item.getString(1));
+                        line.put("productName", item.getString(2)); line.put("quantity", item.getDouble(3));
+                        line.put("unitPrice", item.getDouble(4)); line.put("lineTotal", item.getDouble(5));
+                        itemDocs.add(line);
+                    }
+                }
+                m.put("items", itemDocs); transactionDocs.add(m);
+            }
+        }
+        result.put("transactions", transactionDocs);
+
+        java.util.List<java.util.Map<String, Object>> paymentDocs = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+                "SELECT id,party_id,party_type,amount,note,occurred_at,created_at " +
+                "FROM party_payments WHERE store_id=? AND sync_state='PENDING'",
+                new String[]{storeId})) {
+            while (c.moveToNext()) {
+                java.util.Map<String, Object> m = new java.util.HashMap<>();
+                m.put("id", c.getString(0)); m.put("storeId", storeId); m.put("partyId", c.getString(1));
+                m.put("partyType", c.getString(2)); m.put("amount", c.getDouble(3)); m.put("note", c.getString(4));
+                m.put("occurredAt", c.getLong(5)); m.put("createdAt", c.getLong(6)); paymentDocs.add(m);
+            }
+        }
+        result.put("partyPayments", paymentDocs);
+
+        java.util.List<java.util.Map<String, Object>> cashDocs = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+                "SELECT id,type,amount,note,occurred_at,created_at " +
+                "FROM cash_entries WHERE store_id=? AND sync_state='PENDING'",
+                new String[]{storeId})) {
+            while (c.moveToNext()) {
+                java.util.Map<String, Object> m = new java.util.HashMap<>();
+                m.put("id", c.getString(0)); m.put("storeId", storeId); m.put("type", c.getString(1));
+                m.put("amount", c.getDouble(2)); m.put("note", c.getString(3));
+                m.put("occurredAt", c.getLong(4)); m.put("createdAt", c.getLong(5)); cashDocs.add(m);
+            }
+        }
+        result.put("cashEntries", cashDocs);
+        return result;
+    }
+
+    /** Mark one uploaded document as synced only after Firestore confirms the write. */
+    public int markCloudDocumentSynced(String collection, String id) {
+        String table;
+        switch (collection) {
+            case "parties": table = "parties"; break;
+            case "products": table = "products"; break;
+            case "transactions": table = "transactions"; break;
+            case "partyPayments": table = "party_payments"; break;
+            case "cashEntries": table = "cash_entries"; break;
+            default: throw new IllegalArgumentException("Unknown cloud collection");
+        }
+        ContentValues values = new ContentValues();
+        values.put("sync_state", "SYNCED");
+        return getWritableDatabase().update(table, values, "id=?", new String[]{id});
+    }
+
     /** Export all local ledger tables for one store as a UTF-8 CSV backup. */
     public String exportCsv(String storeId) {
         StringBuilder out = new StringBuilder("\uFEFF");
