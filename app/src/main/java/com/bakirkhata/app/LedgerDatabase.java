@@ -9,10 +9,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Offline-first local ledger store. Firestore sync will use the sync_state
- * columns; local writes must remain available when the network is unavailable.
- */
+/** Offline-first local database for the shop ledger. */
 public final class LedgerDatabase extends SQLiteOpenHelper {
     private static final String DB_NAME = "bakir_khata.db";
     private static final int DB_VERSION = 1;
@@ -21,7 +18,12 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
         super(context, DB_NAME, null, DB_VERSION);
     }
 
-    @Override public void onConfigure(SQLiteDatabase db) {\n        super.onConfigure(db);\n        db.setForeignKeyConstraintsEnabled(true);\n    }\n\n    @Override public void onCreate(SQLiteDatabase db) {
+    @Override public void onConfigure(SQLiteDatabase db) {
+        super.onConfigure(db);
+        db.setForeignKeyConstraintsEnabled(true);
+    }
+
+    @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE parties (" +
                 "id TEXT PRIMARY KEY, store_id TEXT NOT NULL, type TEXT NOT NULL CHECK(type IN ('CUSTOMER','SUPPLIER'))," +
                 "name TEXT NOT NULL, phone TEXT, address TEXT, opening_balance REAL NOT NULL DEFAULT 0," +
@@ -56,7 +58,7 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Future schema migrations must be added here without deleting user data.
+        // Add non-destructive schema migrations here when the schema changes.
     }
 
     public long saveParty(String id, String storeId, String type, String name,
@@ -74,6 +76,7 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
         values.put("opening_balance", openingBalance);
         values.put("updated_at", now);
         values.put("sync_state", "PENDING");
+
         SQLiteDatabase database = getWritableDatabase();
         try (Cursor existing = database.query("parties", new String[]{"created_at"},
                 "id=?", new String[]{id}, null, null, null)) {
