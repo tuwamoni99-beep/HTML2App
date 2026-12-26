@@ -1,4 +1,4 @@
-# বাকির খাতা — Android
+# Shop Management (দোকান ব্যবস্থাপনা) — Android
 
 বাংলা দোকান-হিসাব অ্যাপ। Android APK GitHub Actions দিয়ে তৈরি হয়।
 
