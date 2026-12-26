@@ -227,6 +227,52 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
         } finally { db.endTransaction(); }
     }
 
+
+    /** Save a cashbox entry locally. Types: CASH_SALE, CASH_PURCHASE, EXPENSE. */
+    public long saveCashEntry(String id, String storeId, String type, double amount, String note, long now) {
+        if (!"CASH_SALE".equals(type) && !"CASH_PURCHASE".equals(type) && !"EXPENSE".equals(type))
+            throw new IllegalArgumentException("Invalid cash entry type");
+        if (amount <= 0) throw new IllegalArgumentException("টাকার অঙ্ক শূন্যের বেশি হতে হবে");
+        ContentValues values = new ContentValues();
+        values.put("id", id); values.put("store_id", storeId); values.put("type", type);
+        values.put("amount", amount); values.put("note", note);
+        values.put("occurred_at", now); values.put("created_at", now); values.put("sync_state", "PENDING");
+        return getWritableDatabase().insertOrThrow("cash_entries", null, values);
+    }
+
+    /** Returns today's cash sales, cash purchases and expenses in that order. */
+    public double[] getTodayCashSummary(String storeId, long dayStart, long dayEnd) {
+        double[] sums = new double[3];
+        String[] types = new String[]{"CASH_SALE", "CASH_PURCHASE", "EXPENSE"};
+        for (int i=0;i<types.length;i++) {
+            try (Cursor c = getReadableDatabase().rawQuery(
+                    "SELECT COALESCE(SUM(amount),0) FROM cash_entries WHERE store_id=? AND type=? AND occurred_at>=? AND occurred_at<?",
+                    new String[]{storeId, types[i], String.valueOf(dayStart), String.valueOf(dayEnd)})) {
+                if (c.moveToFirst()) sums[i] = c.getDouble(0);
+            }
+        }
+        return sums;
+    }
+
+    public List<CashEntry> getRecentCashEntries(String storeId, int limit) {
+        List<CashEntry> result = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT type, amount, note, occurred_at FROM cash_entries WHERE store_id=? ORDER BY occurred_at DESC LIMIT ?",
+                new String[]{storeId, String.valueOf(Math.max(1, limit))})) {
+            while (c.moveToNext()) result.add(new CashEntry(c.getString(0), c.getDouble(1), c.getString(2), c.getLong(3)));
+        }
+        return result;
+    }
+
+    public static final class CashEntry {
+        public final String type, note;
+        public final double amount;
+        public final long occurredAt;
+        CashEntry(String type, double amount, String note, long occurredAt) {
+            this.type=type; this.amount=amount; this.note=note; this.occurredAt=occurredAt;
+        }
+    }
+
     public static final class Product {
         public final String id, name, barcode, unit;
         public final double purchasePrice, salePrice, stock;
