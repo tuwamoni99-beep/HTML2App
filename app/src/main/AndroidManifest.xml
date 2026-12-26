@@ -4,6 +4,6 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
 <uses-permission android:name="android.permission.CAMERA"/>
 <uses-feature android:name="android.hardware.camera" android:required="false"/>
-<application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="বাকির খাতা" android:icon="@drawable/ic_launcher" >
+<application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="Shop Management | দোকান ব্যবস্থাপনা" android:icon="@drawable/ic_launcher" >
 <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
 </application></manifest>
