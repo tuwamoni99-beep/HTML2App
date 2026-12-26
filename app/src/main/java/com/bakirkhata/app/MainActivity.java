@@ -140,6 +140,7 @@ public class MainActivity extends Activity {
         button("＋ কাস্টমারের কাছে বিক্রি", () -> showTransactionForm("SALE"));
         button("＋ সাপ্লায়ারের কাছ থেকে ক্রয়", () -> showTransactionForm("PURCHASE"));
         button("লেনদেনের তালিকা", this::showTransactionHistory);
+        button("ক্যাশবক্স • দৈনিক নগদ হিসাব", this::showCashbox);
         page.addView(text("টাকা ও পয়সাসহ দশমিক অঙ্ক রাখা যাবে। এই পর্যায়ে কাস্টমার/সাপ্লায়ারের নাম, ফোন, ঠিকানা ও প্রারম্ভিক ব্যালেন্স ফোনে সংরক্ষণ হয়। ক্লাউড সিঙ্ক, বিক্রি, ক্রয়, স্টক ও ক্যাশবক্স এখনো সম্পূর্ণ হয়নি।", 13, false));
         button("লগআউট", () -> { auth.signOut(); storeId = null; showAuth(); });
     }
@@ -318,6 +319,56 @@ public class MainActivity extends Activity {
             }
         });
         button("হোমে ফিরুন", this::showHome);
+    }
+
+
+    private void showCashbox() {
+        base("ক্যাশবক্স", "আজকের নগদ বিক্রি, নগদ ক্রয় ও খরচের হিসাব");
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0);
+        cal.set(java.util.Calendar.SECOND, 0); cal.set(java.util.Calendar.MILLISECOND, 0);
+        long start = cal.getTimeInMillis(); cal.add(java.util.Calendar.DAY_OF_MONTH, 1);
+        double[] sums = ledger.getTodayCashSummary(storeId, start, cal.getTimeInMillis());
+        page.addView(text("আজকের ক্যাশ বিক্রি: ৳" + String.format(Locale.US, "%.2f", sums[0]), 18, true));
+        page.addView(text("আজকের ক্যাশ কেনা: ৳" + String.format(Locale.US, "%.2f", sums[1]), 18, true));
+        page.addView(text("আজকের খরচ: ৳" + String.format(Locale.US, "%.2f", sums[2]), 18, true));
+        page.addView(text("নগদ নেট: ৳" + String.format(Locale.US, "%.2f", sums[0]-sums[1]-sums[2]), 20, true));
+        button("＋ ক্যাশ বিক্রি লিখুন", () -> showCashEntryForm("CASH_SALE"));
+        button("＋ ক্যাশ কেনা লিখুন", () -> showCashEntryForm("CASH_PURCHASE"));
+        button("＋ খরচ লিখুন", () -> showCashEntryForm("EXPENSE"));
+        page.addView(text("সর্বশেষ নগদ এন্ট্রি", 17, true));
+        java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("dd-MM-yyyy HH:mm", java.util.Locale.getDefault());
+        java.util.List<LedgerDatabase.CashEntry> entries = ledger.getRecentCashEntries(storeId, 30);
+        if (entries.isEmpty()) page.addView(text("এখনো কোনো নগদ এন্ট্রি নেই।", 14, false));
+        for (LedgerDatabase.CashEntry entry : entries) {
+            String label = "CASH_SALE".equals(entry.type) ? "ক্যাশ বিক্রি" :
+                    ("CASH_PURCHASE".equals(entry.type) ? "ক্যাশ কেনা" : "খরচ");
+            page.addView(text(label + " • ৳" + String.format(Locale.US, "%.2f", entry.amount), 16, true));
+            if (entry.note != null && !entry.note.isEmpty()) page.addView(text(entry.note, 13, false));
+            page.addView(text(fmt.format(new java.util.Date(entry.occurredAt)), 12, false));
+        }
+        button("হোমে ফিরুন", this::showHome);
+    }
+
+    private void showCashEntryForm(String type) {
+        String title = "CASH_SALE".equals(type) ? "ক্যাশ বিক্রি" :
+                ("CASH_PURCHASE".equals(type) ? "ক্যাশ কেনা" : "দৈনিক খরচ");
+        base(title, "এই এন্ট্রি ক্যাশবক্সে স্থানীয়ভাবে সংরক্ষিত হবে।");
+        EditText amount = field("টাকার পরিমাণ", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        EditText note = field("বিবরণ (ঐচ্ছিক)", InputType.TYPE_CLASS_TEXT);
+        button("সংরক্ষণ", () -> {
+            try {
+                double value = Double.parseDouble(amount.getText().toString().trim());
+                if (value <= 0) { toast("টাকার অঙ্ক শূন্যের বেশি দিন"); return; }
+                ledger.saveCashEntry(UUID.randomUUID().toString(), storeId, type, value,
+                        note.getText().toString().trim(), System.currentTimeMillis());
+                toast("ক্যাশবক্সে সংরক্ষিত হয়েছে");
+                showCashbox();
+            } catch (Exception e) {
+                toast(e.getMessage() == null ? "সংরক্ষণ হয়নি" : e.getMessage());
+            }
+        });
+        button("ফিরে যান", this::showCashbox);
     }
 
     private void toast(String value) { Toast.makeText(this, value, Toast.LENGTH_LONG).show(); }
