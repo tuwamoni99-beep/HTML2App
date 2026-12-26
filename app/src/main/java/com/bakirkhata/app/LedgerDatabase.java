@@ -143,6 +143,33 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
         return result;
     }
 
+
+    public List<LedgerTransaction> getRecentTransactions(String storeId, int limit) {
+        List<LedgerTransaction> result = new ArrayList<>();
+        String sql = "SELECT t.type, COALESCE(p.name,'—'), i.product_name, i.quantity, " +
+                "t.total, t.paid, t.occurred_at FROM transactions t " +
+                "LEFT JOIN parties p ON p.id=t.party_id " +
+                "LEFT JOIN transaction_items i ON i.transaction_id=t.id " +
+                "WHERE t.store_id=? ORDER BY t.occurred_at DESC LIMIT ?";
+        try (Cursor c = getReadableDatabase().rawQuery(sql,
+                new String[]{storeId, String.valueOf(Math.max(1, limit))})) {
+            while (c.moveToNext()) result.add(new LedgerTransaction(c.getString(0), c.getString(1),
+                    c.getString(2), c.getDouble(3), c.getDouble(4), c.getDouble(5), c.getLong(6)));
+        }
+        return result;
+    }
+
+    public static final class LedgerTransaction {
+        public final String type, partyName, productName;
+        public final double quantity, total, paid;
+        public final long occurredAt;
+        LedgerTransaction(String type, String partyName, String productName,
+                          double quantity, double total, double paid, long occurredAt) {
+            this.type=type; this.partyName=partyName; this.productName=productName;
+            this.quantity=quantity; this.total=total; this.paid=paid; this.occurredAt=occurredAt;
+        }
+    }
+
     /** Save one sale/purchase line atomically with its stock movement. */
     public long saveTransaction(String id, String storeId, String partyId, String type,
                                 String productId, String productName, double quantity,
