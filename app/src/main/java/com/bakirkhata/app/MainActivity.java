@@ -1,6 +1,10 @@
 package com.bakirkhata.app;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import android.os.Bundle;
 import android.graphics.Typeface;
 import android.text.InputType;
@@ -23,6 +27,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 public class MainActivity extends Activity {
+    private static final int REQUEST_EXPORT_CSV = 4107;
     private FirebaseAuth auth;
     private FirebaseFirestore cloud;
     private LedgerDatabase ledger;
@@ -142,6 +147,7 @@ public class MainActivity extends Activity {
         button("＋ সাপ্লায়ারের কাছ থেকে ক্রয়", () -> showTransactionForm("PURCHASE"));
         button("লেনদেনের তালিকা", this::showTransactionHistory);
         button("ক্যাশবক্স • দৈনিক নগদ হিসাব", this::showCashbox);
+        button("হিসাবের ব্যাকআপ CSV ফাইল তৈরি", this::createCsvBackup);
         page.addView(text("টাকা ও পয়সাসহ দশমিক অঙ্ক রাখা যাবে। এই পর্যায়ে কাস্টমার/সাপ্লায়ারের নাম, ফোন, ঠিকানা ও প্রারম্ভিক ব্যালেন্স ফোনে সংরক্ষণ হয়। ক্লাউড সিঙ্ক, বিক্রি, ক্রয়, স্টক ও ক্যাশবক্স এখনো সম্পূর্ণ হয়নি।", 13, false));
         button("লগআউট", () -> { auth.signOut(); storeId = null; showAuth(); });
     }
@@ -407,6 +413,32 @@ public class MainActivity extends Activity {
             }
         });
         button("ফিরে যান", this::showCashbox);
+    }
+
+
+    private void createCsvBackup() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/csv");
+        intent.putExtra(Intent.EXTRA_TITLE, "bakir-khata-backup-" +
+                new java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new java.util.Date()) + ".csv");
+        startActivityForResult(intent, REQUEST_EXPORT_CSV);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_EXPORT_CSV && resultCode == RESULT_OK && data != null) {
+            Uri uri = data.getData();
+            if (uri == null) { toast("ফাইলের জায়গা নির্বাচন হয়নি"); return; }
+            try (OutputStream stream = getContentResolver().openOutputStream(uri)) {
+                if (stream == null) throw new java.io.IOException("ফাইল খোলা যায়নি");
+                stream.write(ledger.exportCsv(storeId).getBytes(StandardCharsets.UTF_8));
+                stream.flush();
+                toast("ব্যাকআপ CSV ফাইল তৈরি হয়েছে। নিরাপদ জায়গায় রেখে দিন।");
+            } catch (Exception e) {
+                toast("ব্যাকআপ তৈরি হয়নি: " + e.getLocalizedMessage());
+            }
+        }
     }
 
     private void toast(String value) { Toast.makeText(this, value, Toast.LENGTH_LONG).show(); }
