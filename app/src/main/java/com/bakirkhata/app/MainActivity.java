@@ -252,75 +252,96 @@ public class MainActivity extends Activity {
         button("হোমে ফিরুন", this::showHome);
     }
 
+
+    private static final class TransactionInput {
+        Spinner product;
+        EditText quantity;
+        EditText price;
+    }
+
     private void showTransactionForm(String type) {
         boolean sale = "SALE".equals(type);
         java.util.List<LedgerDatabase.Party> parties = ledger.getParties(storeId, sale ? "CUSTOMER" : "SUPPLIER");
         java.util.List<LedgerDatabase.Product> products = ledger.getProducts(storeId);
         base(sale ? "কাস্টমারের কাছে বিক্রি" : "সাপ্লায়ারের কাছ থেকে ক্রয়",
-                "একটি পণ্য দিয়ে লেনদেন লিখুন। পরিমাণ অনুযায়ী স্টক স্বয়ংক্রিয়ভাবে " + (sale ? "কমবে।" : "বাড়বে।"));
+                "একটি চালানে একাধিক পণ্য যোগ করতে পারবেন; স্টক স্বয়ংক্রিয়ভাবে বদলাবে।");
         if (parties.isEmpty()) {
             page.addView(text(sale ? "আগে একজন কাস্টমার যোগ করুন।" : "আগে একজন সাপ্লায়ার যোগ করুন।", 15, false));
-            button(sale ? "কাস্টমার যোগ করুন" : "সাপ্লায়ার যোগ করুন",
-                    () -> showPartyForm(sale ? "CUSTOMER" : "SUPPLIER"));
+            button(sale ? "কাস্টমার যোগ করুন" : "সাপ্লায়ার যোগ করুন", () -> showPartyForm(sale ? "CUSTOMER" : "SUPPLIER"));
             button("হোমে ফিরুন", this::showHome); return;
         }
         if (products.isEmpty()) {
             page.addView(text("আগে পণ্যের তালিকায় পণ্য যোগ করুন।", 15, false));
-            button("পণ্য যোগ করুন", this::showProductForm);
-            button("হোমে ফিরুন", this::showHome); return;
+            button("পণ্য যোগ করুন", this::showProductForm); button("হোমে ফিরুন", this::showHome); return;
         }
-        page.addView(text(sale ? "কাস্টমার নির্বাচন" : "সাপ্লায়ার নির্বাচন", 14, true));
         Spinner partySpinner = new Spinner(this);
         java.util.List<String> partyNames = new java.util.ArrayList<>();
         for (LedgerDatabase.Party p : parties) partyNames.add(p.name + (p.phone == null || p.phone.isEmpty() ? "" : " • " + p.phone));
         partySpinner.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, partyNames));
+        page.addView(text(sale ? "কাস্টমার নির্বাচন" : "সাপ্লায়ার নির্বাচন", 14, true));
         page.addView(partySpinner);
-        page.addView(text("পণ্য নির্বাচন", 14, true));
-        Spinner productSpinner = new Spinner(this);
+
         java.util.List<String> productNames = new java.util.ArrayList<>();
-        for (LedgerDatabase.Product p : products) productNames.add(p.name + " • স্টক " + String.format(Locale.US, "%.2f", p.stock));
-        productSpinner.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, productNames));
-        page.addView(productSpinner);
-        EditText quantity = field("পরিমাণ", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        quantity.setText("1");
-        EditText price = field(sale ? "প্রতি এককের বিক্রয় মূল্য" : "প্রতি এককের ক্রয় মূল্য",
-                InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        price.setText(String.format(Locale.US, "%.2f", sale ? products.get(0).salePrice : products.get(0).purchasePrice));
-        productSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int position, long id) {
-                LedgerDatabase.Product p = products.get(position);
-                price.setText(String.format(Locale.US, "%.2f", sale ? p.salePrice : p.purchasePrice));
-            }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
-        });
+        for (LedgerDatabase.Product p : products)
+            productNames.add(p.name + " • স্টক " + String.format(Locale.US, "%.2f", p.stock));
+        java.util.List<TransactionInput> inputs = new java.util.ArrayList<>();
+        LinearLayout linesBox = new LinearLayout(this);
+        linesBox.setOrientation(LinearLayout.VERTICAL);
+        page.addView(linesBox);
+        Runnable addLine = () -> {
+            TransactionInput input = new TransactionInput();
+            TextView label = text("পণ্য " + (inputs.size()+1), 14, true);
+            linesBox.addView(label);
+            input.product = new Spinner(this);
+            input.product.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, productNames));
+            linesBox.addView(input.product);
+            input.quantity = new EditText(this); input.quantity.setSingleLine(true); input.quantity.setHint("পরিমাণ");
+            input.quantity.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            input.quantity.setText("1"); linesBox.addView(input.quantity);
+            input.price = new EditText(this); input.price.setSingleLine(true);
+            input.price.setHint(sale ? "প্রতি এককের বিক্রয় মূল্য" : "প্রতি এককের ক্রয় মূল্য");
+            input.price.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            LedgerDatabase.Product first = products.get(0);
+            input.price.setText(String.format(Locale.US, "%.2f", sale ? first.salePrice : first.purchasePrice));
+            input.product.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                @Override public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int position, long id) {
+                    LedgerDatabase.Product p = products.get(position);
+                    input.price.setText(String.format(Locale.US, "%.2f", sale ? p.salePrice : p.purchasePrice));
+                }
+                @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+            });
+            linesBox.addView(input.price);
+            inputs.add(input);
+        };
+        addLine.run();
+        button("＋ আরেকটি পণ্য যোগ", () -> addLine.run());
         EditText paid = field("এখন কত টাকা দিল/নিল", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         paid.setText("0");
         EditText note = field("নোট (ঐচ্ছিক)", InputType.TYPE_CLASS_TEXT);
         button("লেনদেন সংরক্ষণ", () -> {
             try {
-                LedgerDatabase.Party party = parties.get(partySpinner.getSelectedItemPosition());
-                LedgerDatabase.Product product = products.get(productSpinner.getSelectedItemPosition());
-                double qty = Double.parseDouble(quantity.getText().toString().trim());
-                double unitPrice = Double.parseDouble(price.getText().toString().trim());
-                double paidAmount = Double.parseDouble(paid.getText().toString().trim());
-                if (qty <= 0 || unitPrice < 0 || paidAmount < 0) {
-                    toast("পরিমাণ শূন্যের বেশি এবং টাকা ঋণাত্মক নয় হতে হবে"); return;
+                java.util.List<LedgerDatabase.TransactionLine> lines = new java.util.ArrayList<>();
+                double total = 0;
+                for (TransactionInput input : inputs) {
+                    LedgerDatabase.Product p = products.get(input.product.getSelectedItemPosition());
+                    double qty = Double.parseDouble(input.quantity.getText().toString().trim());
+                    double unitPrice = Double.parseDouble(input.price.getText().toString().trim());
+                    if (qty <= 0 || unitPrice < 0) { toast("প্রতিটি পণ্যের পরিমাণ ও দাম সঠিক দিন"); return; }
+                    lines.add(new LedgerDatabase.TransactionLine(p.id, p.name, qty, unitPrice));
+                    total += qty * unitPrice;
                 }
-                double total = qty * unitPrice;
-                if (paidAmount > total) { toast("পরিশোধের অঙ্ক মোট টাকার চেয়ে বেশি হতে পারবে না"); return; }
-                ledger.saveTransaction(UUID.randomUUID().toString(), storeId, party.id, type,
-                        product.id, product.name, qty, unitPrice, paidAmount,
-                        note.getText().toString().trim(), System.currentTimeMillis());
-                toast("লেনদেন সংরক্ষিত হয়েছে • মোট ৳" + String.format(Locale.US, "%.2f", total)
+                double paidAmount = Double.parseDouble(paid.getText().toString().trim());
+                if (paidAmount < 0 || paidAmount > total) { toast("পরিশোধের অঙ্ক মোট টাকার মধ্যে দিন"); return; }
+                LedgerDatabase.Party party = parties.get(partySpinner.getSelectedItemPosition());
+                ledger.saveMultiTransaction(UUID.randomUUID().toString(), storeId, party.id, type,
+                        lines, paidAmount, note.getText().toString().trim(), System.currentTimeMillis());
+                toast("লেনদেন সংরক্ষিত • মোট ৳" + String.format(Locale.US, "%.2f", total)
                         + " • বাকি ৳" + String.format(Locale.US, "%.2f", total-paidAmount));
                 showHome();
-            } catch (Exception ex) {
-                toast(ex.getMessage() == null ? "লেনদেন সংরক্ষণ হয়নি" : ex.getMessage());
-            }
+            } catch (Exception ex) { toast(ex.getMessage() == null ? "লেনদেন সংরক্ষণ হয়নি" : ex.getMessage()); }
         });
         button("হোমে ফিরুন", this::showHome);
     }
-
 
     private void showCashbox() {
         base("ক্যাশবক্স", "আজকের নগদ বিক্রি, নগদ ক্রয় ও খরচের হিসাব");
