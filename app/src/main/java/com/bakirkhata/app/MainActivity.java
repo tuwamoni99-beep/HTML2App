@@ -128,6 +128,8 @@ public class MainActivity extends Activity {
         button("＋ নতুন কাস্টমার", () -> showPartyForm("CUSTOMER"));
         button("সাপ্লায়ার তালিকা", () -> showParties("SUPPLIER"));
         button("＋ নতুন সাপ্লায়ার", () -> showPartyForm("SUPPLIER"));
+        button("পণ্যের তালিকা ও স্টক", this::showProducts);
+        button("＋ নতুন পণ্য যোগ", this::showProductForm);
         page.addView(text("টাকা ও পয়সাসহ দশমিক অঙ্ক রাখা যাবে। এই পর্যায়ে কাস্টমার/সাপ্লায়ারের নাম, ফোন, ঠিকানা ও প্রারম্ভিক ব্যালেন্স ফোনে সংরক্ষণ হয়। ক্লাউড সিঙ্ক, বিক্রি, ক্রয়, স্টক ও ক্যাশবক্স এখনো সম্পূর্ণ হয়নি।", 13, false));
         button("লগআউট", () -> { auth.signOut(); storeId = null; showAuth(); });
     }
@@ -169,6 +171,53 @@ public class MainActivity extends Activity {
             TextView line = text("────────────────────────", 12, false); page.addView(line);
         }
         button(customer ? "＋ নতুন কাস্টমার" : "＋ নতুন সাপ্লায়ার", () -> showPartyForm(type));
+        button("হোমে ফিরুন", this::showHome);
+    }
+
+
+    private void showProductForm() {
+        base("নতুন পণ্য", "পণ্যের নাম, দাম ও বর্তমান স্টক লিখুন।");
+        EditText name = field("পণ্যের নাম", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText barcode = field("বারকোড (ঐচ্ছিক)", InputType.TYPE_CLASS_TEXT);
+        EditText unit = field("একক (পিস/কেজি/লিটার)", InputType.TYPE_CLASS_TEXT);
+        unit.setText("পিস");
+        EditText purchase = field("ক্রয় মূল্য (যেমন 45.50)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        EditText sale = field("বিক্রয় মূল্য (যেমন 55.00)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        EditText stock = field("বর্তমান স্টক", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        purchase.setText("0"); sale.setText("0"); stock.setText("0");
+        button("পণ্য সংরক্ষণ", () -> {
+            String n = name.getText().toString().trim();
+            if (n.isEmpty()) { toast("পণ্যের নাম লিখুন"); return; }
+            try {
+                double pp = Double.parseDouble(purchase.getText().toString().trim());
+                double sp = Double.parseDouble(sale.getText().toString().trim());
+                double qty = Double.parseDouble(stock.getText().toString().trim());
+                if (pp < 0 || sp < 0 || qty < 0) { toast("ঋণাত্মক অঙ্ক দেওয়া যাবে না"); return; }
+                long now = System.currentTimeMillis();
+                long saved = ledger.saveProduct(UUID.randomUUID().toString(), storeId, n,
+                        barcode.getText().toString().trim(),
+                        unit.getText().toString().trim().isEmpty() ? "পিস" : unit.getText().toString().trim(),
+                        pp, sp, qty, now);
+                if (saved == -1) toast("পণ্য সংরক্ষণ হয়নি");
+                else { toast("পণ্য সংরক্ষিত হয়েছে"); showProducts(); }
+            } catch (Exception ex) { toast("দাম ও স্টকের অঙ্ক সঠিকভাবে লিখুন"); }
+        });
+        button("ফিরে যান", this::showHome);
+    }
+
+    private void showProducts() {
+        base("পণ্যের তালিকা", "এই ফোনে সংরক্ষিত পণ্য ও স্টক");
+        java.util.List<LedgerDatabase.Product> products = ledger.getProducts(storeId);
+        if (products.isEmpty()) page.addView(text("এখনো কোনো পণ্য যোগ করা হয়নি।", 16, false));
+        for (LedgerDatabase.Product p : products) {
+            page.addView(text(p.name, 18, true));
+            page.addView(text("স্টক: " + String.format(Locale.US, "%.2f", p.stock) + " " + p.unit
+                    + "  •  ক্রয়: ৳" + String.format(Locale.US, "%.2f", p.purchasePrice)
+                    + "  •  বিক্রয়: ৳" + String.format(Locale.US, "%.2f", p.salePrice), 14, false));
+            if (p.barcode != null && !p.barcode.isEmpty()) page.addView(text("বারকোড: " + p.barcode, 13, false));
+            page.addView(text("────────────────────────", 12, false));
+        }
+        button("＋ নতুন পণ্য", this::showProductForm);
         button("হোমে ফিরুন", this::showHome);
     }
 
