@@ -10,6 +10,7 @@ import android.graphics.Typeface;
 import android.text.InputType;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -35,6 +36,7 @@ public class MainActivity extends Activity {
     private EditText email, password;
     private String storeId;
     private boolean isOwner;
+    private java.util.Map<String, Boolean> staffPermissions = new java.util.HashMap<>();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -144,6 +146,10 @@ public class MainActivity extends Activity {
                     storeId = uid; isOwner = true; showHome();
                 } else if ("staff".equals(role) && Boolean.TRUE.equals(active)) {
                     storeId = doc.getString("storeId"); isOwner = false;
+                    staffPermissions.clear();
+                    java.util.Map<String,Object> savedPermissions = (java.util.Map<String,Object>) doc.get("permissions");
+                    if (savedPermissions != null) for (String key : savedPermissions.keySet())
+                        staffPermissions.put(key, Boolean.TRUE.equals(savedPermissions.get(key)));
                     if (storeId == null || storeId.trim().isEmpty()) { auth.signOut(); showAuth(); toast("দোকানের তথ্য সঠিক নয়"); }
                     else showHome();
                 } else if ("staff".equals(role) && Boolean.FALSE.equals(active)) {
@@ -215,6 +221,31 @@ public class MainActivity extends Activity {
         button("লগআউট", () -> { auth.signOut(); showAuth(); });
     }
 
+
+    private void editStaffPermissions(String uid, String mail) {
+        if (!isOwner) return;
+        base("কর্মচারীর কাজের অনুমতি", mail == null ? uid : mail);
+        String[] keys = {"parties","products","sales","purchases","payments","cashbox","reports","backup"};
+        String[] labels = {"কাস্টমার ও সাপ্লায়ার দেখা/যোগ","পণ্য ও স্টক দেখা/পরিবর্তন","বিক্রি করা","পণ্য ক্রয় করা","টাকা গ্রহণ ও পরিশোধ","ক্যাশবক্স ব্যবহার","লেনদেনের তালিকা দেখা","CSV ব্যাকআপ তৈরি"};
+        java.util.List<CheckBox> checks = new java.util.ArrayList<>();
+        cloud.collection("users").document(uid).get().addOnSuccessListener(doc -> {
+            java.util.Map<String,Object> old = (java.util.Map<String,Object>) doc.get("permissions");
+            for (int i=0;i<keys.length;i++) {
+                CheckBox box = new CheckBox(this); box.setText(labels[i]);
+                box.setTextSize(16); box.setChecked(old != null && Boolean.TRUE.equals(old.get(keys[i])));
+                page.addView(box); checks.add(box);
+            }
+            button("অনুমতি সংরক্ষণ", () -> {
+                java.util.Map<String,Object> updated = new java.util.HashMap<>();
+                for (int i=0;i<keys.length;i++) updated.put(keys[i], checks.get(i).isChecked());
+                cloud.collection("users").document(uid).update("permissions", updated)
+                    .addOnSuccessListener(v -> { toast("কর্মচারীর অনুমতি সংরক্ষিত হয়েছে"); showStaffMembers(); })
+                    .addOnFailureListener(e -> toast("অনুমতি সংরক্ষণ হয়নি: " + e.getLocalizedMessage()));
+            });
+            button("ফিরে যান", this::showStaffMembers);
+        }).addOnFailureListener(e -> { toast("অনুমতি পড়া যায়নি: " + e.getLocalizedMessage()); showStaffMembers(); });
+    }
+
     private void showStaffMembers() {
         if (!isOwner) { toast("শুধু মালিক এই কাজ করতে পারবেন"); return; }
         base("কর্মচারীর অনুমতি", "প্রয়োজনে কর্মচারীর প্রবেশাধিকার চালু বা বন্ধ করুন।");
@@ -229,6 +260,7 @@ public class MainActivity extends Activity {
                     boolean enabled = Boolean.TRUE.equals(active);
                     page.addView(text(mail == null ? uid : mail, 16, true));
                     page.addView(text(enabled ? "অবস্থা: চালু" : "অবস্থা: বন্ধ", 14, false));
+                    button("কাজের অনুমতি নির্ধারণ করুন", () -> editStaffPermissions(uid, mail));
                     button(enabled ? "এই কর্মচারীর প্রবেশ বন্ধ করুন" : "এই কর্মচারীর প্রবেশ চালু করুন",
                             () -> setStaffActive(uid, !enabled));
                 }
@@ -269,6 +301,12 @@ public class MainActivity extends Activity {
         profile.put("email", mail); profile.put("role", "staff");
         profile.put("storeId", storeId); profile.put("active", true);
         profile.put("approvedBy", auth.getCurrentUser().getUid());
+        java.util.Map<String,Object> permissions = new java.util.HashMap<>();
+        permissions.put("parties", false); permissions.put("products", false);
+        permissions.put("sales", false); permissions.put("purchases", false);
+        permissions.put("payments", false); permissions.put("cashbox", false);
+        permissions.put("reports", false); permissions.put("backup", false);
+        profile.put("permissions", permissions);
         profile.put("createdAt", System.currentTimeMillis());
         cloud.collection("users").document(uid).set(profile)
             .addOnSuccessListener(v -> cloud.collection("staffRequests").document(uid)
@@ -276,6 +314,10 @@ public class MainActivity extends Activity {
                 .addOnSuccessListener(done -> { toast("কর্মচারী অনুমোদিত হয়েছে"); showStaffRequests(); })
                 .addOnFailureListener(e -> toast("অনুমতি সংরক্ষণে সমস্যা: " + e.getLocalizedMessage())))
             .addOnFailureListener(e -> toast("কর্মচারী অনুমোদন হয়নি: " + e.getLocalizedMessage()));
+    }
+
+    private boolean can(String permission) {
+        return isOwner || Boolean.TRUE.equals(staffPermissions.get(permission));
     }
 
     private void showHome() {
@@ -291,18 +333,22 @@ public class MainActivity extends Activity {
             button("কর্মচারীর অনুরোধ দেখুন / অনুমতি দিন", this::showStaffRequests);
             button("অনুমোদিত কর্মচারীর অনুমতি নিয়ন্ত্রণ", this::showStaffMembers);
         }
-        button("কাস্টমার তালিকা", () -> showParties("CUSTOMER"));
-        button("＋ নতুন কাস্টমার", () -> showPartyForm("CUSTOMER"));
-        button("সাপ্লায়ার তালিকা", () -> showParties("SUPPLIER"));
-        button("＋ নতুন সাপ্লায়ার", () -> showPartyForm("SUPPLIER"));
-        button("পণ্যের তালিকা ও স্টক", this::showProducts);
-        button("＋ নতুন পণ্য যোগ", this::showProductForm);
-        button("＋ কাস্টমারের কাছে বিক্রি", () -> showTransactionForm("SALE"));
-        button("＋ সাপ্লায়ারের কাছ থেকে ক্রয়", () -> showTransactionForm("PURCHASE"));
-        button("কাস্টমারের টাকা গ্রহণ / সাপ্লায়ারকে পরিশোধ", this::showPaymentForm);
-        button("লেনদেনের তালিকা", this::showTransactionHistory);
-        button("ক্যাশবক্স • দৈনিক নগদ হিসাব", this::showCashbox);
-        button("হিসাবের ব্যাকআপ CSV ফাইল তৈরি", this::createCsvBackup);
+        if (can("parties")) {
+            button("কাস্টমার তালিকা", () -> showParties("CUSTOMER"));
+            button("＋ নতুন কাস্টমার", () -> showPartyForm("CUSTOMER"));
+            button("সাপ্লায়ার তালিকা", () -> showParties("SUPPLIER"));
+            button("＋ নতুন সাপ্লায়ার", () -> showPartyForm("SUPPLIER"));
+        }
+        if (can("products")) {
+            button("পণ্যের তালিকা ও স্টক", this::showProducts);
+            button("＋ নতুন পণ্য যোগ", this::showProductForm);
+        }
+        if (can("sales")) button("＋ কাস্টমারের কাছে বিক্রি", () -> showTransactionForm("SALE"));
+        if (can("purchases")) button("＋ সাপ্লায়ারের কাছ থেকে ক্রয়", () -> showTransactionForm("PURCHASE"));
+        if (can("payments")) button("কাস্টমারের টাকা গ্রহণ / সাপ্লায়ারকে পরিশোধ", this::showPaymentForm);
+        if (can("reports")) button("লেনদেনের তালিকা", this::showTransactionHistory);
+        if (can("cashbox")) button("ক্যাশবক্স • দৈনিক নগদ হিসাব", this::showCashbox);
+        if (isOwner || can("backup")) button("হিসাবের ব্যাকআপ CSV ফাইল তৈরি", this::createCsvBackup);
         page.addView(text("টাকা ও পয়সাসহ দশমিক অঙ্ক রাখা যাবে। এই পর্যায়ে কাস্টমার/সাপ্লায়ারের নাম, ফোন, ঠিকানা ও প্রারম্ভিক ব্যালেন্স ফোনে সংরক্ষণ হয়। ক্লাউড সিঙ্ক, বিক্রি, ক্রয়, স্টক ও ক্যাশবক্স এখনো সম্পূর্ণ হয়নি।", 13, false));
         button("লগআউট", () -> { auth.signOut(); storeId = null; showAuth(); });
     }
