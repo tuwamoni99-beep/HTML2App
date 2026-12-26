@@ -145,6 +145,7 @@ public class MainActivity extends Activity {
         button("＋ নতুন পণ্য যোগ", this::showProductForm);
         button("＋ কাস্টমারের কাছে বিক্রি", () -> showTransactionForm("SALE"));
         button("＋ সাপ্লায়ারের কাছ থেকে ক্রয়", () -> showTransactionForm("PURCHASE"));
+        button("কাস্টমারের টাকা গ্রহণ / সাপ্লায়ারকে পরিশোধ", this::showPaymentForm);
         button("লেনদেনের তালিকা", this::showTransactionHistory);
         button("ক্যাশবক্স • দৈনিক নগদ হিসাব", this::showCashbox);
         button("হিসাবের ব্যাকআপ CSV ফাইল তৈরি", this::createCsvBackup);
@@ -184,7 +185,7 @@ public class MainActivity extends Activity {
         for (LedgerDatabase.Party p : parties) {
             page.addView(text(p.name, 18, true));
             page.addView(text((p.phone == null || p.phone.isEmpty() ? "ফোন দেওয়া হয়নি" : p.phone)
-                    + "  •  প্রারম্ভিক অঙ্ক: ৳" + String.format(Locale.US, "%.2f", p.openingBalance), 14, false));
+                    + "  •  বর্তমান বকেয়া: ৳" + String.format(Locale.US, "%.2f", ledger.getPartyOutstanding(storeId, p.id, type)), 14, false));
             if (p.address != null && !p.address.isEmpty()) page.addView(text(p.address, 13, false));
             TextView line = text("────────────────────────", 12, false); page.addView(line);
         }
@@ -256,6 +257,62 @@ public class MainActivity extends Activity {
     }
 
 
+
+
+    private void showPaymentForm() {
+        base("টাকা গ্রহণ / পরিশোধ", "কাস্টমারের কাছ থেকে টাকা পেলে গ্রহণ, সাপ্লায়ারকে দিলে পরিশোধ নির্বাচন করুন।");
+        Spinner typeSpinner = new Spinner(this);
+        String[] types = new String[]{"CUSTOMER", "SUPPLIER"};
+        typeSpinner.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"কাস্টমারের কাছ থেকে গ্রহণ", "সাপ্লায়ারকে পরিশোধ"}));
+        page.addView(typeSpinner);
+        LinearLayout holder = new LinearLayout(this);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        page.addView(holder);
+        final Spinner[] partySpinner = new Spinner[1];
+        final java.util.List<LedgerDatabase.Party>[] partyLists = new java.util.List[]{new java.util.ArrayList<LedgerDatabase.Party>()};
+        Runnable loadParties = () -> {
+            holder.removeAllViews();
+            String partyType = types[typeSpinner.getSelectedItemPosition()];
+            partyLists[0] = ledger.getParties(storeId, partyType);
+            if (partyLists[0].isEmpty()) {
+                holder.addView(text("এই তালিকায় কোনো নাম নেই। আগে নাম যোগ করুন।", 14, false));
+                return;
+            }
+            partySpinner[0] = new Spinner(this);
+            java.util.List<String> labels = new java.util.ArrayList<>();
+            for (LedgerDatabase.Party p : partyLists[0]) {
+                double due = ledger.getPartyOutstanding(storeId, p.id, partyType);
+                labels.add(p.name + " • বকেয়া ৳" + String.format(Locale.US, "%.2f", due));
+            }
+            partySpinner[0].setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+            holder.addView(partySpinner[0]);
+        };
+        typeSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int position, long id) { loadParties.run(); }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        });
+        loadParties.run();
+        EditText amount = field("টাকার পরিমাণ", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        EditText note = field("বিবরণ (ঐচ্ছিক)", InputType.TYPE_CLASS_TEXT);
+        button("সংরক্ষণ", () -> {
+            try {
+                if (partySpinner[0] == null || partyLists[0].isEmpty()) {
+                    toast("আগে কাস্টমার বা সাপ্লায়ার যোগ করুন"); return;
+                }
+                double value = Double.parseDouble(amount.getText().toString().trim());
+                String partyType = types[typeSpinner.getSelectedItemPosition()];
+                LedgerDatabase.Party party = partyLists[0].get(partySpinner[0].getSelectedItemPosition());
+                ledger.savePartyPayment(UUID.randomUUID().toString(), storeId, party.id, partyType,
+                        value, note.getText().toString().trim(), System.currentTimeMillis());
+                toast("টাকা গ্রহণ/পরিশোধের হিসাব সংরক্ষিত হয়েছে");
+                showHome();
+            } catch (Exception e) {
+                toast(e.getMessage() == null ? "সংরক্ষণ হয়নি" : e.getMessage());
+            }
+        });
+        button("হোমে ফিরুন", this::showHome);
+    }
 
     private void showTransactionHistory() {
         base("লেনদেনের তালিকা", "সর্বশেষ ৫০টি বিক্রি ও ক্রয়ের হিসাব");
