@@ -119,7 +119,7 @@ public class MainActivity extends Activity {
                     put("email", auth.getCurrentUser().getEmail()); put("role", "owner");
                     put("createdAt", System.currentTimeMillis());
                 }}).addOnSuccessListener(v -> showHome())
-                  .addOnFailureListener(e -> toast("প্রোফাইল সংরক্ষণ হয়নি। Firestore Rules এখনো বন্ধ থাকতে পারে।"));
+                  .addOnFailureListener(e -> { toast("ক্লাউড প্রোফাইল এখনো সংরক্ষণ হয়নি; আপাতত এই ফোনে স্থানীয়ভাবে কাজ করতে পারবেন। ক্লাউড সিঙ্ক চালুর আগে নিরাপত্তা নিয়ম ঠিক করতে হবে।"); showHome(); });
             })
             .addOnFailureListener(e -> toast("অ্যাকাউন্ট তৈরি হয়নি: " + e.getLocalizedMessage()));
     }
