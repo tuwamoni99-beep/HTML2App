@@ -17,6 +17,7 @@ import android.widget.Toast;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.android.gms.mlkit.vision.codescanner.GmsBarcodeScanning;
 
 import java.util.Locale;
 import java.util.UUID;
@@ -186,10 +187,26 @@ public class MainActivity extends Activity {
     }
 
 
+    private void scanBarcodeInto(EditText target) {
+        GmsBarcodeScanning.getClient(this).startScan()
+            .addOnSuccessListener(barcode -> {
+                String value = barcode.getRawValue();
+                if (value != null && !value.trim().isEmpty()) {
+                    target.setText(value.trim());
+                    toast("বারকোড পাওয়া গেছে");
+                } else {
+                    toast("বারকোড পড়া যায়নি, আবার চেষ্টা করুন");
+                }
+            })
+            .addOnCanceledListener(() -> toast("বারকোড স্ক্যান বাতিল হয়েছে"))
+            .addOnFailureListener(e -> toast("স্ক্যান চালু হয়নি: " + e.getLocalizedMessage()));
+    }
+
     private void showProductForm() {
         base("নতুন পণ্য", "পণ্যের নাম, দাম ও বর্তমান স্টক লিখুন।");
         EditText name = field("পণ্যের নাম", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         EditText barcode = field("বারকোড (ঐচ্ছিক)", InputType.TYPE_CLASS_TEXT);
+        button("📷 ক্যামেরা দিয়ে বারকোড স্ক্যান", () -> scanBarcodeInto(barcode));
         EditText unit = field("একক (পিস/কেজি/লিটার)", InputType.TYPE_CLASS_TEXT);
         unit.setText("পিস");
         EditText purchase = field("ক্রয় মূল্য (যেমন 45.50)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
