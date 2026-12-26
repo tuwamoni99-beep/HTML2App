@@ -95,8 +95,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAuth() {
-        base("Shop Management
-দোকান ব্যবস্থাপনা", "দোকানের হিসাব রাখুন সহজে");
+        base("Shop Management\nদোকান ব্যবস্থাপনা", "দোকানের হিসাব রাখুন সহজে");
         page.addView(text("মালিকের ইমেইল ও পাসওয়ার্ড দিয়ে প্রবেশ করুন। প্রথমবার হলে নতুন মালিক অ্যাকাউন্ট তৈরি করুন।", 15, false));
         email = field("ইমেইল ঠিকানা", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         password = field("পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -358,8 +357,7 @@ public class MainActivity extends Activity {
     }
 
     private void showHome() {
-        base("Shop Management
-দোকান ব্যবস্থাপনা", "দোকানের হিসাব • অফলাইনে স্থানীয়ভাবে সংরক্ষণ");
+        base("Shop Management\nদোকান ব্যবস্থাপনা", "দোকানের হিসাব • অফলাইনে স্থানীয়ভাবে সংরক্ষণ");
         double[] outstanding = ledger.getOutstandingTotals(storeId);
         TextView receivable = text("মোট পাবো: ৳" + String.format(Locale.US, "%.2f", outstanding[0]), 20, true);
         receivable.setTextColor(0xFFC62828); page.addView(receivable);
@@ -859,6 +857,5 @@ public class MainActivity extends Activity {
     }
 
     private void toast(String value) { Toast.makeText(this, value, Toast.LENGTH_LONG).show(); }
-    private void showMessage(String message) { base("Shop Management
-দোকান ব্যবস্থাপনা", message); }
+    private void showMessage(String message) { base("Shop Management\nদোকান ব্যবস্থাপনা", message); }
 }
