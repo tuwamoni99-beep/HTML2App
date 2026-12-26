@@ -363,4 +363,55 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
             this.openingBalance = openingBalance;
         }
     }
+
+    /** Export all local ledger tables for one store as a UTF-8 CSV backup. */
+    public String exportCsv(String storeId) {
+        StringBuilder out = new StringBuilder("\uFEFF");
+        out.append("record_type,id,date,name,phone,address,barcode,unit,quantity,purchase_price,sale_price,stock,total,paid,balance,note\\r\\n");
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor c = db.rawQuery("SELECT id,type,name,phone,address,opening_balance,created_at FROM parties WHERE store_id=? ORDER BY type,name", new String[]{storeId})) {
+            while (c.moveToNext()) {
+                out.append(csv("CUSTOMER".equals(c.getString(1)) ? "CUSTOMER" : "SUPPLIER")).append(',')
+                   .append(csv(c.getString(0))).append(',').append(csv(dateCsv(c.getLong(6)))).append(',')
+                   .append(csv(c.getString(2))).append(',').append(csv(c.getString(3))).append(',')
+                   .append(csv(c.getString(4))).append(",,,,,,,,,")
+                   .append(c.getDouble(5)).append(",").append(csv("প্রারম্ভিক ব্যালেন্স")).append("\\r\\n");
+            }
+        }
+        try (Cursor c = db.rawQuery("SELECT id,name,barcode,unit,purchase_price,sale_price,stock,updated_at FROM products WHERE store_id=? ORDER BY name", new String[]{storeId})) {
+            while (c.moveToNext()) {
+                out.append("PRODUCT,").append(csv(c.getString(0))).append(',').append(csv(dateCsv(c.getLong(7))))
+                   .append(',').append(csv(c.getString(1))).append(",,,").append(csv(c.getString(2))).append(',')
+                   .append(csv(c.getString(3))).append(",,").append(c.getDouble(4)).append(',')
+                   .append(c.getDouble(5)).append(',').append(c.getDouble(6)).append(",,,,").append("\\r\\n");
+            }
+        }
+        try (Cursor c = db.rawQuery("SELECT t.id,t.type,t.occurred_at,COALESCE(p.name,''),t.total,t.paid,t.note FROM transactions t LEFT JOIN parties p ON p.id=t.party_id WHERE t.store_id=? ORDER BY t.occurred_at", new String[]{storeId})) {
+            while (c.moveToNext()) {
+                out.append(csv(c.getString(1))).append(',').append(csv(c.getString(0))).append(',')
+                   .append(csv(dateCsv(c.getLong(2)))).append(',').append(csv(c.getString(3)))
+                   .append(",,,,,,,,,").append(c.getDouble(4)).append(',').append(c.getDouble(5)).append(',')
+                   .append(c.getDouble(4)-c.getDouble(5)).append(',').append(csv(c.getString(6))).append("\\r\\n");
+            }
+        }
+        try (Cursor c = db.rawQuery("SELECT id,type,occurred_at,amount,note FROM cash_entries WHERE store_id=? ORDER BY occurred_at", new String[]{storeId})) {
+            while (c.moveToNext()) {
+                out.append("CASH_").append(csv(c.getString(1))).append(',').append(csv(c.getString(0))).append(',')
+                   .append(csv(dateCsv(c.getLong(2)))).append(",,,,,,,,,,,").append(c.getDouble(3))
+                   .append(",,").append(csv(c.getString(4))).append("\\r\\n");
+            }
+        }
+        return out.toString();
+    }
+
+    private static String dateCsv(long millis) {
+        return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+                .format(new java.util.Date(millis));
+    }
+
+    private static String csv(String value) {
+        if (value == null) return "";
+        return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
+
 }
