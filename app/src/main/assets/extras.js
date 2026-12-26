@@ -98,6 +98,14 @@ window.render();
    p.name=document.getElementById('epName').value.trim();p.barcode=document.getElementById('epBarcode').value.trim();p.unit=document.getElementById('epUnit').value;p.buy=buy;p.sell=sell;p.stock=stock;p.minStock=min;p.category=document.getElementById('epCategory').value.trim()||'সাধারণ';p.expiry=document.getElementById('epExpiry').value;
    closeModal();save();
  };
+ window.updateInventorySearch=function(value){
+   window.inventorySearchText=value;
+   const input=document.getElementById('inventorySearch');
+   const pos=input?input.selectionStart:value.length;
+   window.renderProducts();
+   const next=document.getElementById('inventorySearch');
+   if(next){next.focus();try{next.setSelectionRange(pos,pos);}catch(e){}}
+ };
  window.renderProducts=function(){
    const el=document.getElementById('productList');if(!el)return;
    const low=db.products.filter(p=>Number(p.stock||0)<=Number(p.minStock??5));
@@ -106,7 +114,7 @@ window.render();
    const cats=[...new Set(db.products.map(p=>p.category||'অন্যান্য'))].sort((a,b)=>a.localeCompare(b,'bn'));
    const selected=window.inventoryCategoryFilter||'সব বিভাগ';
    const filtered=db.products.filter(p=>(selected==='সব বিভাগ'||(p.category||'অন্যান্য')===selected)&&(!window.inventorySearchText||(p.name+' '+(p.barcode||'')).toLowerCase().includes(window.inventorySearchText.toLowerCase())));
-   const controls='<div class="panel inventory-tools"><h4>বিভাগ অনুযায়ী পণ্য খুঁজুন</h4><input id="inventorySearch" placeholder="পণ্যের নাম বা বারকোড লিখুন" value="'+esc(window.inventorySearchText||'')+'" oninput="window.inventorySearchText=this.value;renderProducts()"><select id="inventoryCategory" onchange="window.inventoryCategoryFilter=this.value;renderProducts()"><option>সব বিভাগ</option>'+cats.map(c=>'<option '+(c===selected?'selected':'')+'>'+esc(c)+'</option>').join('')+'</select><div class="muted">মোট পণ্য: '+db.products.length+' · দেখানো হচ্ছে: '+filtered.length+'</div></div>';
+   const controls='<div class="panel inventory-tools"><h4>বিভাগ অনুযায়ী পণ্য খুঁজুন</h4><input id="inventorySearch" placeholder="পণ্যের নাম বা বারকোড লিখুন" value="'+esc(window.inventorySearchText||'')+'" oninput="updateInventorySearch(this.value)"><select id="inventoryCategory" onchange="window.inventoryCategoryFilter=this.value;renderProducts()"><option>সব বিভাগ</option>'+cats.map(c=>'<option '+(c===selected?'selected':'')+'>'+esc(c)+'</option>').join('')+'</select><div class="muted">মোট পণ্য: '+db.products.length+' · দেখানো হচ্ছে: '+filtered.length+'</div></div>';
    el.innerHTML=alerts+controls+filtered.map(p=>'<div class="item"><div class="itemtop"><b>'+esc(p.name)+'</b><span class="pill">'+esc(p.category||'অন্যান্য')+'</span></div><div class="muted">একক: '+esc(p.unit||'পিস')+' · বারকোড: '+esc(p.barcode||'নেই')+'</div><div>ক্রয় '+money(p.buy)+' · বিক্রয় '+money(p.sell)+' · স্টক '+Number(p.stock||0)+' · সতর্কসীমা '+Number(p.minStock??5)+'</div>'+(p.expiry?'<div class="muted">মেয়াদ: '+esc(p.expiry)+'</div>':'')+'<div class="actions"><button class="secondary small" onclick="editProduct('+JSON.stringify(p.id)+')">পণ্যের তথ্য/দাম</button><button class="secondary small" onclick="editStock('+JSON.stringify(p.id)+')">স্টক পরিবর্তন</button><button class="danger small" onclick="deleteProduct('+JSON.stringify(p.id)+')">মুছুন</button></div></div>').join('')||'<p class="note">এই বিভাগে কোনো পণ্য নেই।</p>';
  };
  window.render=function(){oldRender();window.renderProducts();};
