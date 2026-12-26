@@ -9,12 +9,52 @@ service cloud.firestore {
       return signedIn()
         && request.auth.uid == storeId
         && exists(/databases/$(database)/documents/users/$(storeId))
-        && get(/databases/$(database)/documents/users/$(storeId)).data.role == 'owner';
+        && get(/databases/$(database)/documents/users/$(storeId)).data.role == 'owner'
+        && get(/databases/$(database)/documents/users/$(storeId)).data.active == true;
     }
 
-    function validStore(storeId) {
-      return exists(/databases/$(database)/documents/users/$(storeId))
-        && get(/databases/$(database)/documents/users/$(storeId)).data.role == 'owner';
+    function isApprovedStaff(storeId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'staff'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.storeId == storeId;
+    }
+
+    function hasPermission(storeId, permission) {
+      return isApprovedStaff(storeId)
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.permissions.get(permission, false) == true;
+    }
+
+    function canReadCollection(storeId, collection) {
+      return isStoreOwner(storeId)
+        || (collection == 'parties' && (
+          hasPermission(storeId, 'parties') || hasPermission(storeId, 'sales')
+          || hasPermission(storeId, 'purchases') || hasPermission(storeId, 'payments')
+          || hasPermission(storeId, 'reports')))
+        || (collection == 'products' && (
+          hasPermission(storeId, 'products') || hasPermission(storeId, 'sales')
+          || hasPermission(storeId, 'purchases') || hasPermission(storeId, 'reports')))
+        || (collection == 'transactions' && (
+          hasPermission(storeId, 'sales') || hasPermission(storeId, 'purchases')
+          || hasPermission(storeId, 'reports')))
+        || (collection == 'partyPayments' && (
+          hasPermission(storeId, 'payments') || hasPermission(storeId, 'reports')))
+        || (collection == 'cashEntries' && (
+          hasPermission(storeId, 'cashbox') || hasPermission(storeId, 'reports')));
+    }
+
+    function canWriteDocument(storeId, collection, data) {
+      return isStoreOwner(storeId)
+        || (data.storeId == storeId && collection == 'parties' && hasPermission(storeId, 'parties'))
+        || (data.storeId == storeId && collection == 'products' && (
+          hasPermission(storeId, 'products') || hasPermission(storeId, 'sales')
+          || hasPermission(storeId, 'purchases')))
+        || (data.storeId == storeId && collection == 'transactions' && (
+          (data.type == 'SALE' && hasPermission(storeId, 'sales'))
+          || (data.type == 'PURCHASE' && hasPermission(storeId, 'purchases'))))
+        || (data.storeId == storeId && collection == 'partyPayments' && hasPermission(storeId, 'payments'))
+        || (data.storeId == storeId && collection == 'cashEntries' && hasPermission(storeId, 'cashbox'));
     }
 
     match /users/{userId} {
@@ -56,7 +96,8 @@ service cloud.firestore {
         && request.resource.data.storeId is string
         && request.resource.data.status == 'pending'
         && request.resource.data.keys().hasOnly(['uid','email','storeId','status','createdAt'])
-        && validStore(request.resource.data.storeId);
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.storeId))
+        && get(/databases/$(database)/documents/users/$(request.resource.data.storeId)).data.role == 'owner';
 
       allow read: if signedIn() && (
         userId == request.auth.uid
@@ -71,8 +112,16 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Ledger cloud-sync collections are deliberately closed until the
-    // per-store data model and role permissions are implemented and tested.
+    match /stores/{storeId}/{collection}/{documentId} {
+      allow read: if canReadCollection(storeId, collection);
+      allow create: if canWriteDocument(storeId, collection, request.resource.data);
+      // Ledger entries are immutable after creation. Product and party records may be edited.
+      allow update: if canWriteDocument(storeId, collection, request.resource.data)
+        && (collection == 'parties' || collection == 'products'
+          || request.resource.data == resource.data);
+      allow delete: if false;
+    }
+
     match /stores/{storeId}/{document=**} {
       allow read, write: if false;
     }
