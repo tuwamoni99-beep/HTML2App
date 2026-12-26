@@ -103,6 +103,56 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
         return result;
     }
 
+
+    public long saveProduct(String id, String storeId, String name, String barcode,
+                            String unit, double purchasePrice, double salePrice,
+                            double stock, long now) {
+        ContentValues values = new ContentValues();
+        values.put("id", id);
+        values.put("store_id", storeId);
+        values.put("name", name.trim());
+        values.put("barcode", barcode);
+        values.put("unit", unit);
+        values.put("purchase_price", purchasePrice);
+        values.put("sale_price", salePrice);
+        values.put("stock", stock);
+        values.put("updated_at", now);
+        values.put("sync_state", "PENDING");
+        SQLiteDatabase database = getWritableDatabase();
+        try (Cursor existing = database.query("products", new String[]{"created_at"},
+                "id=?", new String[]{id}, null, null, null)) {
+            if (existing.moveToFirst()) {
+                values.put("created_at", existing.getLong(0));
+                return database.update("products", values, "id=?", new String[]{id});
+            }
+        }
+        values.put("created_at", now);
+        return database.insert("products", null, values);
+    }
+
+    public List<Product> getProducts(String storeId) {
+        List<Product> result = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().query("products",
+                new String[]{"id", "name", "barcode", "unit", "purchase_price", "sale_price", "stock"},
+                "store_id=?", new String[]{storeId}, null, null, "name COLLATE NOCASE ASC")) {
+            while (c.moveToNext()) {
+                result.add(new Product(c.getString(0), c.getString(1), c.getString(2),
+                        c.getString(3), c.getDouble(4), c.getDouble(5), c.getDouble(6)));
+            }
+        }
+        return result;
+    }
+
+    public static final class Product {
+        public final String id, name, barcode, unit;
+        public final double purchasePrice, salePrice, stock;
+        Product(String id, String name, String barcode, String unit,
+                double purchasePrice, double salePrice, double stock) {
+            this.id = id; this.name = name; this.barcode = barcode; this.unit = unit;
+            this.purchasePrice = purchasePrice; this.salePrice = salePrice; this.stock = stock;
+        }
+    }
+
     public static final class Party {
         public final String id;
         public final String name;
