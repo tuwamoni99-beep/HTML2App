@@ -146,6 +146,8 @@ public class MainActivity extends Activity {
                     storeId = doc.getString("storeId"); isOwner = false;
                     if (storeId == null || storeId.trim().isEmpty()) { auth.signOut(); showAuth(); toast("দোকানের তথ্য সঠিক নয়"); }
                     else showHome();
+                } else if ("staff".equals(role) && Boolean.FALSE.equals(active)) {
+                    showStaffDisabled();
                 } else {
                     showStaffPendingOrUnregistered(uid);
                 }
@@ -206,6 +208,42 @@ public class MainActivity extends Activity {
         button("লগআউট", () -> { auth.signOut(); showAuth(); });
     }
 
+
+    private void showStaffDisabled() {
+        base("অ্যাকাউন্ট সাময়িক বন্ধ", "দোকানের মালিক আপনার অ্যাকাউন্টের প্রবেশাধিকার বন্ধ করেছেন।");
+        button("আবার যাচাই করুন", this::routeSignedInUser);
+        button("লগআউট", () -> { auth.signOut(); showAuth(); });
+    }
+
+    private void showStaffMembers() {
+        if (!isOwner) { toast("শুধু মালিক এই কাজ করতে পারবেন"); return; }
+        base("কর্মচারীর অনুমতি", "প্রয়োজনে কর্মচারীর প্রবেশাধিকার চালু বা বন্ধ করুন।");
+        cloud.collection("users").whereEqualTo("storeId", storeId)
+            .whereEqualTo("role", "staff").get()
+            .addOnSuccessListener(snapshot -> {
+                if (snapshot.isEmpty()) page.addView(text("এখনো কোনো কর্মচারী অনুমোদিত হয়নি।", 15, false));
+                for (com.google.firebase.firestore.DocumentSnapshot doc : snapshot.getDocuments()) {
+                    String uid = doc.getId();
+                    String mail = doc.getString("email");
+                    Boolean active = doc.getBoolean("active");
+                    boolean enabled = Boolean.TRUE.equals(active);
+                    page.addView(text(mail == null ? uid : mail, 16, true));
+                    page.addView(text(enabled ? "অবস্থা: চালু" : "অবস্থা: বন্ধ", 14, false));
+                    button(enabled ? "এই কর্মচারীর প্রবেশ বন্ধ করুন" : "এই কর্মচারীর প্রবেশ চালু করুন",
+                            () -> setStaffActive(uid, !enabled));
+                }
+                button("হোমে ফিরুন", this::showHome);
+            })
+            .addOnFailureListener(e -> { toast("কর্মচারীর তালিকা দেখা যায়নি: " + e.getLocalizedMessage()); showHome(); });
+    }
+
+    private void setStaffActive(String uid, boolean active) {
+        if (!isOwner) return;
+        cloud.collection("users").document(uid).update("active", active)
+            .addOnSuccessListener(v -> { toast(active ? "কর্মচারীর প্রবেশ চালু হয়েছে" : "কর্মচারীর প্রবেশ বন্ধ হয়েছে"); showStaffMembers(); })
+            .addOnFailureListener(e -> toast("পরিবর্তন করা যায়নি: " + e.getLocalizedMessage()));
+    }
+
     private void showStaffRequests() {
         if (!isOwner) { toast("শুধু মালিক এই কাজ করতে পারবেন"); return; }
         base("কর্মচারীর অনুরোধ", "পরিচিত কর্মচারীকে যাচাই করে অনুমতি দিন।");
@@ -251,6 +289,7 @@ public class MainActivity extends Activity {
             page.addView(text("দোকানের কর্মচারী কোড (এই কোড কর্মচারীকে দিন):", 14, true));
             page.addView(text(storeId, 12, false));
             button("কর্মচারীর অনুরোধ দেখুন / অনুমতি দিন", this::showStaffRequests);
+            button("অনুমোদিত কর্মচারীর অনুমতি নিয়ন্ত্রণ", this::showStaffMembers);
         }
         button("কাস্টমার তালিকা", () -> showParties("CUSTOMER"));
         button("＋ নতুন কাস্টমার", () -> showPartyForm("CUSTOMER"));
