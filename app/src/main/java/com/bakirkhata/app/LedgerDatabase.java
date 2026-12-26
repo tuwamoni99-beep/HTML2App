@@ -264,6 +264,71 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
         return result;
     }
 
+
+    public long saveMultiTransaction(String id, String storeId, String partyId, String type,
+                                     List<TransactionLine> lines, double paid, String note, long now) {
+        if (!"SALE".equals(type) && !"PURCHASE".equals(type))
+            throw new IllegalArgumentException("Invalid transaction type");
+        if (lines == null || lines.isEmpty() || paid < 0)
+            throw new IllegalArgumentException("লেনদেনে অন্তত একটি পণ্য দিন");
+        double total = 0;
+        for (TransactionLine line : lines) {
+            if (line.quantity <= 0 || line.unitPrice < 0)
+                throw new IllegalArgumentException("পণ্যের পরিমাণ ও দাম সঠিক দিন");
+            total += line.quantity * line.unitPrice;
+        }
+        if (paid > total) throw new IllegalArgumentException("পরিশোধের অঙ্ক মোট টাকার চেয়ে বেশি");
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            java.util.LinkedHashMap<String, Double> stocks = new java.util.LinkedHashMap<>();
+            for (TransactionLine line : lines) {
+                double current;
+                if (stocks.containsKey(line.productId)) current = stocks.get(line.productId);
+                else {
+                    try (Cursor p = db.query("products", new String[]{"stock"}, "id=? AND store_id=?",
+                            new String[]{line.productId, storeId}, null, null, null)) {
+                        if (!p.moveToFirst()) throw new IllegalStateException("পণ্য পাওয়া যায়নি");
+                        current = p.getDouble(0);
+                    }
+                }
+                double next = "SALE".equals(type) ? current - line.quantity : current + line.quantity;
+                if ("SALE".equals(type) && next < -0.000001)
+                    throw new IllegalStateException("স্টকে পর্যাপ্ত পণ্য নেই: " + line.productName);
+                stocks.put(line.productId, next);
+            }
+            ContentValues tx = new ContentValues();
+            tx.put("id", id); tx.put("store_id", storeId); tx.put("party_id", partyId);
+            tx.put("type", type); tx.put("total", total); tx.put("paid", paid);
+            tx.put("note", note); tx.put("occurred_at", now); tx.put("created_at", now);
+            tx.put("sync_state", "PENDING");
+            long inserted = db.insertOrThrow("transactions", null, tx);
+            for (TransactionLine line : lines) {
+                ContentValues item = new ContentValues();
+                item.put("id", java.util.UUID.randomUUID().toString());
+                item.put("transaction_id", id); item.put("product_id", line.productId);
+                item.put("product_name", line.productName); item.put("quantity", line.quantity);
+                item.put("unit_price", line.unitPrice); item.put("line_total", line.quantity * line.unitPrice);
+                db.insertOrThrow("transaction_items", null, item);
+            }
+            for (java.util.Map.Entry<String, Double> entry : stocks.entrySet()) {
+                ContentValues update = new ContentValues();
+                update.put("stock", entry.getValue()); update.put("updated_at", now); update.put("sync_state", "PENDING");
+                db.update("products", update, "id=? AND store_id=?", new String[]{entry.getKey(), storeId});
+            }
+            db.setTransactionSuccessful();
+            return inserted;
+        } finally { db.endTransaction(); }
+    }
+
+    public static final class TransactionLine {
+        public final String productId, productName;
+        public final double quantity, unitPrice;
+        public TransactionLine(String productId, String productName, double quantity, double unitPrice) {
+            this.productId=productId; this.productName=productName; this.quantity=quantity; this.unitPrice=unitPrice;
+        }
+    }
+
     public static final class CashEntry {
         public final String type, note;
         public final double amount;
