@@ -21,7 +21,7 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
         super(context, DB_NAME, null, DB_VERSION);
     }
 
-    @Override public void onCreate(SQLiteDatabase db) {
+    @Override public void onConfigure(SQLiteDatabase db) {\n        super.onConfigure(db);\n        db.setForeignKeyConstraintsEnabled(true);\n    }\n\n    @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE parties (" +
                 "id TEXT PRIMARY KEY, store_id TEXT NOT NULL, type TEXT NOT NULL CHECK(type IN ('CUSTOMER','SUPPLIER'))," +
                 "name TEXT NOT NULL, phone TEXT, address TEXT, opening_balance REAL NOT NULL DEFAULT 0," +
@@ -72,10 +72,18 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
         values.put("phone", phone);
         values.put("address", address);
         values.put("opening_balance", openingBalance);
-        values.put("created_at", now);
         values.put("updated_at", now);
         values.put("sync_state", "PENDING");
-        return getWritableDatabase().insertWithOnConflict("parties", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+        SQLiteDatabase database = getWritableDatabase();
+        try (Cursor existing = database.query("parties", new String[]{"created_at"},
+                "id=?", new String[]{id}, null, null, null)) {
+            if (existing.moveToFirst()) {
+                values.put("created_at", existing.getLong(0));
+                return database.update("parties", values, "id=?", new String[]{id});
+            }
+        }
+        values.put("created_at", now);
+        return database.insert("parties", null, values);
     }
 
     public List<Party> getParties(String storeId, String type) {
