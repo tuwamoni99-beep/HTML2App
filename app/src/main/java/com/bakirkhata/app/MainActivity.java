@@ -159,8 +159,12 @@ public class MainActivity extends Activity {
                 }
             })
             .addOnFailureListener(e -> {
-                base("সংযোগ যাচাই প্রয়োজন", "ইন্টারনেট সংযোগ ছাড়া কর্মচারীর অনুমতি যাচাই করা যাচ্ছে না।");
-                page.addView(text("নিরাপত্তার জন্য ক্লাউড অনুমতি যাচাই না হওয়া পর্যন্ত হিসাব খোলা হচ্ছে না।", 15, false));
+                base("Firebase যাচাইয়ে সমস্যা", "অ্যাকাউন্ট তৈরি হয়েছে, কিন্তু ক্লাউড থেকে প্রোফাইল পড়া যাচ্ছে না।");
+                String errorCode = e.getClass().getSimpleName();
+                String errorMessage = e.getLocalizedMessage();
+                page.addView(text("সমস্যার ধরন: " + errorCode, 15, true));
+                page.addView(text(errorMessage == null ? "কারণ পাওয়া যায়নি" : errorMessage, 13, false));
+                page.addView(text("ইন্টারনেট সংযোগ, Firebase Firestore Rules এবং Firebase প্রকল্পের সেটিংস পরীক্ষা করতে হবে।", 14, false));
                 button("আবার চেষ্টা করুন", this::routeSignedInUser);
                 button("লগআউট", () -> { auth.signOut(); showAuth(); });
             });
