@@ -219,10 +219,12 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
 
     public List<LedgerTransaction> getRecentTransactions(String storeId, int limit) {
         List<LedgerTransaction> result = new ArrayList<>();
-        String sql = "SELECT t.type, COALESCE(p.name,'—'), i.product_name, i.quantity, " +
+        // Aggregate all item lines so a multi-product invoice appears only once.
+        String sql = "SELECT t.type, COALESCE(p.name,'—'), " +
+                "COALESCE((SELECT GROUP_CONCAT(i.product_name || ' × ' || i.quantity, ', ') " +
+                "FROM transaction_items i WHERE i.transaction_id=t.id),'—'), 1, " +
                 "t.total, t.paid, t.occurred_at FROM transactions t " +
                 "LEFT JOIN parties p ON p.id=t.party_id " +
-                "LEFT JOIN transaction_items i ON i.transaction_id=t.id " +
                 "WHERE t.store_id=? ORDER BY t.occurred_at DESC LIMIT ?";
         try (Cursor c = getReadableDatabase().rawQuery(sql,
                 new String[]{storeId, String.valueOf(Math.max(1, limit))})) {
