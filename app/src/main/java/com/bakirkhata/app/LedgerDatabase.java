@@ -144,6 +144,21 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
     }
 
 
+
+    /** Returns [customer receivable, supplier payable] from opening balances and saved trades. */
+    public double[] getOutstandingTotals(String storeId) {
+        double receivable = 0, payable = 0;
+        String customers = "SELECT COALESCE(SUM(opening_balance),0) FROM parties WHERE store_id=? AND type='CUSTOMER'";
+        String suppliers = "SELECT COALESCE(SUM(opening_balance),0) FROM parties WHERE store_id=? AND type='SUPPLIER'";
+        String sales = "SELECT COALESCE(SUM(total-paid),0) FROM transactions WHERE store_id=? AND type='SALE'";
+        String purchases = "SELECT COALESCE(SUM(total-paid),0) FROM transactions WHERE store_id=? AND type='PURCHASE'";
+        try (Cursor x=getReadableDatabase().rawQuery(customers,new String[]{storeId})) { if(x.moveToFirst()) receivable=x.getDouble(0); }
+        try (Cursor x=getReadableDatabase().rawQuery(suppliers,new String[]{storeId})) { if(x.moveToFirst()) payable=x.getDouble(0); }
+        try (Cursor x=getReadableDatabase().rawQuery(sales,new String[]{storeId})) { if(x.moveToFirst()) receivable+=x.getDouble(0); }
+        try (Cursor x=getReadableDatabase().rawQuery(purchases,new String[]{storeId})) { if(x.moveToFirst()) payable+=x.getDouble(0); }
+        return new double[]{receivable,payable};
+    }
+
     public List<LedgerTransaction> getRecentTransactions(String storeId, int limit) {
         List<LedgerTransaction> result = new ArrayList<>();
         String sql = "SELECT t.type, COALESCE(p.name,'—'), i.product_name, i.quantity, " +
