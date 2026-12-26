@@ -541,6 +541,140 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
         return getWritableDatabase().update(table, values, "id=?", new String[]{id});
     }
 
+
+    /**
+     * Merge one Firestore document into this phone's offline database.
+     * Pending local edits are never overwritten by an incoming cloud copy.
+     */
+    public boolean applyCloudDocument(String collection, java.util.Map<String, Object> data) {
+        if (data == null) return false;
+        Object rawId = data.get("id");
+        Object rawStore = data.get("storeId");
+        if (!(rawId instanceof String) || !(rawStore instanceof String)) return false;
+        String id = (String) rawId;
+        String storeId = (String) rawStore;
+        if (id.trim().isEmpty() || storeId.trim().isEmpty()) return false;
+
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            ContentValues values = new ContentValues();
+            values.put("sync_state", "SYNCED");
+            if ("parties".equals(collection)) {
+                long updatedAt = cloudLong(data, "updatedAt");
+                try (Cursor c = db.query("parties", new String[]{"sync_state","updated_at"},
+                        "id=? AND store_id=?", new String[]{id,storeId}, null,null,null)) {
+                    if (c.moveToFirst() && ("PENDING".equals(c.getString(0)) || c.getLong(1) > updatedAt))
+                        return false;
+                }
+                values.put("id", id); values.put("store_id", storeId);
+                values.put("type", cloudString(data,"type","CUSTOMER"));
+                values.put("name", cloudString(data,"name",""));
+                values.put("phone", cloudString(data,"phone",null));
+                values.put("address", cloudString(data,"address",null));
+                values.put("opening_balance", cloudDouble(data,"openingBalance"));
+                values.put("created_at", cloudLong(data,"createdAt"));
+                values.put("updated_at", updatedAt);
+                db.insertWithOnConflict("parties", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+            } else if ("products".equals(collection)) {
+                long updatedAt = cloudLong(data, "updatedAt");
+                try (Cursor c = db.query("products", new String[]{"sync_state","updated_at"},
+                        "id=? AND store_id=?", new String[]{id,storeId}, null,null,null)) {
+                    if (c.moveToFirst() && ("PENDING".equals(c.getString(0)) || c.getLong(1) > updatedAt))
+                        return false;
+                }
+                values.put("id", id); values.put("store_id", storeId);
+                values.put("name", cloudString(data,"name",""));
+                values.put("barcode", cloudString(data,"barcode",null));
+                values.put("unit", cloudString(data,"unit","পিস"));
+                values.put("purchase_price", cloudDouble(data,"purchasePrice"));
+                values.put("sale_price", cloudDouble(data,"salePrice"));
+                values.put("stock", cloudDouble(data,"stock"));
+                values.put("created_at", cloudLong(data,"createdAt"));
+                values.put("updated_at", updatedAt);
+                db.insertWithOnConflict("products", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+            } else if ("transactions".equals(collection)) {
+                try (Cursor c = db.query("transactions", new String[]{"id"},
+                        "id=? AND store_id=?", new String[]{id,storeId}, null,null,null)) {
+                    if (c.moveToFirst()) return false;
+                }
+                values.put("id", id); values.put("store_id", storeId);
+                values.put("party_id", cloudString(data,"partyId",null));
+                values.put("type", cloudString(data,"type","SALE"));
+                values.put("total", cloudDouble(data,"total"));
+                values.put("paid", cloudDouble(data,"paid"));
+                values.put("note", cloudString(data,"note",null));
+                values.put("occurred_at", cloudLong(data,"occurredAt"));
+                values.put("created_at", cloudLong(data,"createdAt"));
+                db.insertOrThrow("transactions", null, values);
+                Object rawItems = data.get("items");
+                if (rawItems instanceof java.util.List) {
+                    for (Object rawItem : (java.util.List<?>) rawItems) {
+                        if (!(rawItem instanceof java.util.Map)) continue;
+                        java.util.Map<?,?> item = (java.util.Map<?,?>) rawItem;
+                        Object itemId = item.get("id");
+                        Object productId = item.get("productId");
+                        if (!(itemId instanceof String) || !(productId instanceof String)) continue;
+                        ContentValues line = new ContentValues();
+                        line.put("id", (String)itemId); line.put("transaction_id", id);
+                        line.put("product_id", (String)productId);
+                        line.put("product_name", cloudString(item,"productName",""));
+                        line.put("quantity", cloudDouble(item,"quantity"));
+                        line.put("unit_price", cloudDouble(item,"unitPrice"));
+                        line.put("line_total", cloudDouble(item,"lineTotal"));
+                        db.insertWithOnConflict("transaction_items", null, line, SQLiteDatabase.CONFLICT_IGNORE);
+                    }
+                }
+            } else if ("partyPayments".equals(collection)) {
+                try (Cursor c = db.query("party_payments", new String[]{"id"},
+                        "id=? AND store_id=?", new String[]{id,storeId}, null,null,null)) {
+                    if (c.moveToFirst()) return false;
+                }
+                values.put("id", id); values.put("store_id", storeId);
+                values.put("party_id", cloudString(data,"partyId",""));
+                values.put("party_type", cloudString(data,"partyType","CUSTOMER"));
+                values.put("amount", cloudDouble(data,"amount"));
+                values.put("note", cloudString(data,"note",null));
+                values.put("occurred_at", cloudLong(data,"occurredAt"));
+                values.put("created_at", cloudLong(data,"createdAt"));
+                db.insertOrThrow("party_payments", null, values);
+            } else if ("cashEntries".equals(collection)) {
+                try (Cursor c = db.query("cash_entries", new String[]{"id"},
+                        "id=? AND store_id=?", new String[]{id,storeId}, null,null,null)) {
+                    if (c.moveToFirst()) return false;
+                }
+                values.put("id", id); values.put("store_id", storeId);
+                values.put("type", cloudString(data,"type","EXPENSE"));
+                values.put("amount", cloudDouble(data,"amount"));
+                values.put("note", cloudString(data,"note",null));
+                values.put("occurred_at", cloudLong(data,"occurredAt"));
+                values.put("created_at", cloudLong(data,"createdAt"));
+                db.insertOrThrow("cash_entries", null, values);
+            } else {
+                return false;
+            }
+            db.setTransactionSuccessful();
+            return true;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private static String cloudString(java.util.Map<?,?> data, String key, String fallback) {
+        Object value = data.get(key);
+        return value == null ? fallback : String.valueOf(value);
+    }
+
+    private static double cloudDouble(java.util.Map<?,?> data, String key) {
+        Object value = data.get(key);
+        return value instanceof Number ? ((Number)value).doubleValue() : 0d;
+    }
+
+    private static long cloudLong(java.util.Map<?,?> data, String key) {
+        Object value = data.get(key);
+        return value instanceof Number ? ((Number)value).longValue() : 0L;
+    }
+
     /** Export all local ledger tables for one store as a UTF-8 CSV backup. */
     public String exportCsv(String storeId) {
         StringBuilder out = new StringBuilder("\uFEFF");
