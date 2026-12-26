@@ -34,6 +34,7 @@ public class MainActivity extends Activity {
     private LinearLayout page;
     private EditText email, password;
     private String storeId;
+    private boolean isOwner;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -42,10 +43,8 @@ public class MainActivity extends Activity {
             auth = FirebaseAuth.getInstance();
             cloud = FirebaseFirestore.getInstance();
             ledger = new LedgerDatabase(this);
-            if (auth.getCurrentUser() != null) {
-                storeId = auth.getCurrentUser().getUid();
-                showHome();
-            } else showAuth();
+            if (auth.getCurrentUser() != null) routeSignedInUser();
+            else showAuth();
         } catch (Exception e) {
             showMessage("অ্যাপ চালু করা যায়নি: " + e.getLocalizedMessage());
         }
@@ -98,6 +97,7 @@ public class MainActivity extends Activity {
         password = field("পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         button("লগইন", this::login);
         button("নতুন মালিক অ্যাকাউন্ট তৈরি", this::registerOwner);
+        button("কর্মচারী হিসেবে যোগ দিন", this::showStaffRequestForm);
         page.addView(text("এটি প্রাথমিক নির্মাণ সংস্করণ। পূর্ণ হিসাবের আগে নিরাপত্তা ও সিঙ্ক পরীক্ষা বাকি।", 12, false));
     }
 
@@ -112,7 +112,7 @@ public class MainActivity extends Activity {
     private void login() {
         if (!valid()) return;
         auth.signInWithEmailAndPassword(email.getText().toString().trim(), password.getText().toString())
-            .addOnSuccessListener(r -> { storeId = auth.getCurrentUser().getUid(); showHome(); })
+            .addOnSuccessListener(r -> routeSignedInUser())
             .addOnFailureListener(e -> toast("লগইন হয়নি: " + e.getLocalizedMessage()));
     }
 
@@ -123,11 +123,121 @@ public class MainActivity extends Activity {
                 storeId = auth.getCurrentUser().getUid();
                 cloud.collection("users").document(storeId).set(new java.util.HashMap<String,Object>() {{
                     put("email", auth.getCurrentUser().getEmail()); put("role", "owner");
+                    put("storeId", storeId); put("active", true);
                     put("createdAt", System.currentTimeMillis());
-                }}).addOnSuccessListener(v -> showHome())
-                  .addOnFailureListener(e -> { toast("ক্লাউড প্রোফাইল এখনো সংরক্ষণ হয়নি; আপাতত এই ফোনে স্থানীয়ভাবে কাজ করতে পারবেন। ক্লাউড সিঙ্ক চালুর আগে নিরাপত্তা নিয়ম ঠিক করতে হবে।"); showHome(); });
+                }}).addOnSuccessListener(v -> { isOwner = true; showHome(); })
+                  .addOnFailureListener(e -> { toast("মালিকের ক্লাউড প্রোফাইল তৈরি হয়নি। নিরাপত্তার কারণে কর্মচারী যোগ করার সুবিধা চালু হবে না।"); showAuth(); });
             })
             .addOnFailureListener(e -> toast("অ্যাকাউন্ট তৈরি হয়নি: " + e.getLocalizedMessage()));
+    }
+
+
+    private void routeSignedInUser() {
+        if (auth.getCurrentUser() == null) { showAuth(); return; }
+        final String uid = auth.getCurrentUser().getUid();
+        cloud.collection("users").document(uid).get()
+            .addOnSuccessListener(doc -> {
+                if (!doc.exists()) { showStaffPendingOrUnregistered(uid); return; }
+                String role = doc.getString("role");
+                Boolean active = doc.getBoolean("active");
+                if ("owner".equals(role)) {
+                    storeId = uid; isOwner = true; showHome();
+                } else if ("staff".equals(role) && Boolean.TRUE.equals(active)) {
+                    storeId = doc.getString("storeId"); isOwner = false;
+                    if (storeId == null || storeId.trim().isEmpty()) { auth.signOut(); showAuth(); toast("দোকানের তথ্য সঠিক নয়"); }
+                    else showHome();
+                } else {
+                    showStaffPendingOrUnregistered(uid);
+                }
+            })
+            .addOnFailureListener(e -> {
+                base("সংযোগ যাচাই প্রয়োজন", "ইন্টারনেট সংযোগ ছাড়া কর্মচারীর অনুমতি যাচাই করা যাচ্ছে না।");
+                page.addView(text("নিরাপত্তার জন্য ক্লাউড অনুমতি যাচাই না হওয়া পর্যন্ত হিসাব খোলা হচ্ছে না।", 15, false));
+                button("আবার চেষ্টা করুন", this::routeSignedInUser);
+                button("লগআউট", () -> { auth.signOut(); showAuth(); });
+            });
+    }
+
+    private void showStaffRequestForm() {
+        base("কর্মচারী হিসেবে যোগ দিন", "মালিকের দেওয়া দোকান কোড লিখে কর্মচারী অ্যাকাউন্ট তৈরি করুন।");
+        EditText staffEmail = field("আপনার ইমেইল", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        EditText staffPassword = field("পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText code = field("মালিকের দোকান কোড", InputType.TYPE_CLASS_TEXT);
+        button("অনুমতির অনুরোধ পাঠান", () -> {
+            String mail = staffEmail.getText().toString().trim();
+            String pass = staffPassword.getText().toString();
+            String ownerCode = code.getText().toString().trim();
+            if (mail.isEmpty() || pass.length() < 6 || ownerCode.isEmpty()) {
+                toast("ইমেইল, ৬ অক্ষরের পাসওয়ার্ড ও দোকান কোড দিন"); return;
+            }
+            auth.createUserWithEmailAndPassword(mail, pass)
+                .addOnSuccessListener(result -> {
+                    String uid = auth.getCurrentUser().getUid();
+                    java.util.Map<String,Object> request = new java.util.HashMap<>();
+                    request.put("uid", uid); request.put("email", auth.getCurrentUser().getEmail());
+                    request.put("storeId", ownerCode); request.put("status", "pending");
+                    request.put("createdAt", System.currentTimeMillis());
+                    cloud.collection("staffRequests").document(uid).set(request)
+                        .addOnSuccessListener(v -> showStaffPending())
+                        .addOnFailureListener(e -> { toast("অনুরোধ পাঠানো যায়নি: " + e.getLocalizedMessage()); showStaffPendingOrUnregistered(uid); });
+                })
+                .addOnFailureListener(e -> toast("কর্মচারী অ্যাকাউন্ট তৈরি হয়নি: " + e.getLocalizedMessage()));
+        });
+        button("ফিরে যান", this::showAuth);
+    }
+
+    private void showStaffPendingOrUnregistered(String uid) {
+        cloud.collection("staffRequests").document(uid).get()
+            .addOnSuccessListener(doc -> {
+                if (doc.exists()) showStaffPending();
+                else {
+                    base("অ্যাকাউন্ট অনুমোদিত নয়", "এই ইমেইল কোনো দোকানের কর্মচারী হিসেবে অনুমোদিত হয়নি।");
+                    page.addView(text("মালিকের দোকান কোড দিয়ে কর্মচারী হিসেবে যোগদানের অনুরোধ পাঠান।", 14, false));
+                    button("অনুরোধ পাঠান", this::showStaffRequestForm);
+                    button("লগআউট", () -> { auth.signOut(); showAuth(); });
+                }
+            })
+            .addOnFailureListener(e -> showStaffPending());
+    }
+
+    private void showStaffPending() {
+        base("অনুমতির অপেক্ষায়", "মালিক আপনার অনুরোধ অনুমোদন করলে এই ফোনে লগইন করে দোকানের হিসাব দেখতে পারবেন।");
+        button("অনুমতি আবার যাচাই করুন", this::routeSignedInUser);
+        button("লগআউট", () -> { auth.signOut(); showAuth(); });
+    }
+
+    private void showStaffRequests() {
+        if (!isOwner) { toast("শুধু মালিক এই কাজ করতে পারবেন"); return; }
+        base("কর্মচারীর অনুরোধ", "পরিচিত কর্মচারীকে যাচাই করে অনুমতি দিন।");
+        cloud.collection("staffRequests").whereEqualTo("storeId", storeId)
+            .whereEqualTo("status", "pending").get()
+            .addOnSuccessListener(snapshot -> {
+                if (snapshot.isEmpty()) page.addView(text("নতুন কোনো অনুরোধ নেই।", 15, false));
+                for (com.google.firebase.firestore.DocumentSnapshot doc : snapshot.getDocuments()) {
+                    String uid = doc.getId();
+                    String mail = doc.getString("email");
+                    page.addView(text("ইমেইল: " + (mail == null ? "—" : mail), 16, true));
+                    page.addView(text("কর্মচারী UID: " + uid, 11, false));
+                    button("এই কর্মচারীকে অনুমতি দিন", () -> approveStaff(uid, mail));
+                }
+                button("হোমে ফিরুন", this::showHome);
+            })
+            .addOnFailureListener(e -> { toast("অনুরোধ দেখা যায়নি: " + e.getLocalizedMessage()); showHome(); });
+    }
+
+    private void approveStaff(String uid, String mail) {
+        if (!isOwner) return;
+        java.util.Map<String,Object> profile = new java.util.HashMap<>();
+        profile.put("email", mail); profile.put("role", "staff");
+        profile.put("storeId", storeId); profile.put("active", true);
+        profile.put("approvedBy", auth.getCurrentUser().getUid());
+        profile.put("createdAt", System.currentTimeMillis());
+        cloud.collection("users").document(uid).set(profile)
+            .addOnSuccessListener(v -> cloud.collection("staffRequests").document(uid)
+                .update("status", "approved", "reviewedAt", System.currentTimeMillis())
+                .addOnSuccessListener(done -> { toast("কর্মচারী অনুমোদিত হয়েছে"); showStaffRequests(); })
+                .addOnFailureListener(e -> toast("অনুমতি সংরক্ষণে সমস্যা: " + e.getLocalizedMessage())))
+            .addOnFailureListener(e -> toast("কর্মচারী অনুমোদন হয়নি: " + e.getLocalizedMessage()));
     }
 
     private void showHome() {
@@ -137,6 +247,11 @@ public class MainActivity extends Activity {
         receivable.setTextColor(0xFFC62828); page.addView(receivable);
         TextView payable = text("মোট দেবো: ৳" + String.format(Locale.US, "%.2f", outstanding[1]), 20, true);
         payable.setTextColor(0xFF2E7D32); page.addView(payable);
+        if (isOwner) {
+            page.addView(text("দোকানের কর্মচারী কোড (এই কোড কর্মচারীকে দিন):", 14, true));
+            page.addView(text(storeId, 12, false));
+            button("কর্মচারীর অনুরোধ দেখুন / অনুমতি দিন", this::showStaffRequests);
+        }
         button("কাস্টমার তালিকা", () -> showParties("CUSTOMER"));
         button("＋ নতুন কাস্টমার", () -> showPartyForm("CUSTOMER"));
         button("সাপ্লায়ার তালিকা", () -> showParties("SUPPLIER"));
