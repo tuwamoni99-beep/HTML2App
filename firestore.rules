@@ -12,11 +12,9 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(storeId)).data.role == 'owner';
     }
 
-    function isApprovedMember(storeId) {
-      return signedIn()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.storeId == storeId;
+    function validStore(storeId) {
+      return exists(/databases/$(database)/documents/users/$(storeId))
+        && get(/databases/$(database)/documents/users/$(storeId)).data.role == 'owner';
     }
 
     match /users/{userId} {
@@ -58,7 +56,7 @@ service cloud.firestore {
         && request.resource.data.storeId is string
         && request.resource.data.status == 'pending'
         && request.resource.data.keys().hasOnly(['uid','email','storeId','status','createdAt'])
-        && isStoreOwner(request.resource.data.storeId);
+        && validStore(request.resource.data.storeId);
 
       allow read: if signedIn() && (
         userId == request.auth.uid
