@@ -387,12 +387,32 @@ public class MainActivity extends Activity {
             page.addView(text((p.phone == null || p.phone.isEmpty() ? "ফোন দেওয়া হয়নি" : p.phone)
                     + "  •  বর্তমান বকেয়া: ৳" + String.format(Locale.US, "%.2f", ledger.getPartyOutstanding(storeId, p.id, type)), 14, false));
             if (p.address != null && !p.address.isEmpty()) page.addView(text(p.address, 13, false));
+            String phone = p.phone == null ? "" : p.phone.replaceAll("[^0-9]", "");
+            double due = ledger.getPartyOutstanding(storeId, p.id, type);
+            if (due > 0.000001 && phone.length() >= 10) {
+                button("WhatsApp-এ বকেয়ার বার্তা পাঠান", () -> sendWhatsAppReminder(phone, p.name, due, customer));
+            }
             TextView line = text("────────────────────────", 12, false); page.addView(line);
         }
         button(customer ? "＋ নতুন কাস্টমার" : "＋ নতুন সাপ্লায়ার", () -> showPartyForm(type));
         button("হোমে ফিরুন", this::showHome);
     }
 
+
+    private void sendWhatsAppReminder(String phone, String partyName, double due, boolean customer) {
+        String number = phone;
+        if (number.startsWith("0")) number = "88" + number;
+        else if (number.startsWith("1")) number = "880" + number;
+        String message = customer
+            ? "আসসালামু আলাইকুম " + partyName + ", আপনার কাছে আমাদের দোকানের বকেয়া " + String.format(Locale.US, "%.2f", due) + " টাকা। সুবিধামতো পরিশোধ করার অনুরোধ রইল। ধন্যবাদ।"
+            : "আসসালামু আলাইকুম " + partyName + ", আমাদের হিসাব অনুযায়ী আপনার কাছে আমাদের পাওনা/দেনা " + String.format(Locale.US, "%.2f", due) + " টাকা। অনুগ্রহ করে হিসাবটি মিলিয়ে জানাবেন। ধন্যবাদ।";
+        try {
+            Uri link = Uri.parse("https://wa.me/" + number + "?text=" + Uri.encode(message));
+            startActivity(new Intent(Intent.ACTION_VIEW, link));
+        } catch (Exception e) {
+            toast("WhatsApp বার্তা খোলা যায়নি: " + e.getLocalizedMessage());
+        }
+    }
 
     private void scanBarcodeInto(EditText target) {
         GmsBarcodeScanning.getClient(this).startScan()
