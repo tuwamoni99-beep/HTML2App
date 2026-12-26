@@ -120,3 +120,21 @@ window.render();
  window.render=function(){oldRender();window.renderProducts();};
  window.render();
 })();
+/* Simplified preset inventory: owner only enters purchase/selling prices. */
+(function(){
+ const fixedCategories=['সব বিভাগ','চাল-আটা-শস্য','ডাল-ছোলা','তেল-ঘি-চিনি-লবণ','মসলা','নাস্তা-বিস্কুট','নুডলস-সেমাই-পাস্তা','দুধ-চা-কফি','পানীয়','সস-আচার','তাজা বাজার','সাবান-পরিষ্কারক','ব্যক্তিগত পরিচর্যা','টিস্যু-প্লাস্টিক','ঘরোয়া প্রয়োজন','স্টেশনারি','শিশু ও অন্যান্য','অন্যান্য'];
+ const icons={'চাল-আটা-শস্য':'🌾','ডাল-ছোলা':'🫘','তেল-ঘি-চিনি-লবণ':'🫙','মসলা':'🌶️','নাস্তা-বিস্কুট':'🍪','নুডলস-সেমাই-পাস্তা':'🍜','দুধ-চা-কফি':'🥛','পানীয়':'🧃','সস-আচার':'🥫','তাজা বাজার':'🥬','সাবান-পরিষ্কারক':'🧼','ব্যক্তিগত পরিচর্যা':'🪥','টিস্যু-প্লাস্টিক':'🧻','ঘরোয়া প্রয়োজন':'🧹','স্টেশনারি':'✏️','শিশু ও অন্যান্য':'🧸','অন্যান্য':'📦'};
+ window.savePresetPrice=function(id,field,value){const p=db.products.find(x=>x.id===id);if(!p)return;const n=Number(value);if(value===''||!Number.isFinite(n)||n<0)return; p[field]=n;localStorage.setItem(KEY,JSON.stringify(db));const s=document.getElementById('priceSaved-'+id);if(s){s.textContent='সংরক্ষিত ✓';setTimeout(()=>{if(s)s.textContent=''},1300);}};
+ window.renderProducts=function(){
+  const el=document.getElementById('productList');if(!el)return;
+  const selected=window.inventoryCategoryFilter||'সব বিভাগ';
+  const query=(window.inventorySearchText||'').toLowerCase();
+  const products=db.products.filter(p=>(selected==='সব বিভাগ'||(p.category||'অন্যান্য')===selected)&&((p.name+' '+(p.barcode||'')).toLowerCase().includes(query)));
+  const categoryOptions=fixedCategories.map(c=>'<option value="'+esc(c)+'" '+(c===selected?'selected':'')+'>'+esc(c)+'</option>').join('');
+  const controls='<div class="panel inventory-tools"><h4>আপনার দোকানের পণ্যের তালিকা</h4><input id="inventorySearch" placeholder="পণ্যের নাম বা বারকোড দিয়ে খুঁজুন" value="'+esc(window.inventorySearchText||'')+'" oninput="updateInventorySearch(this.value)"><select id="inventoryCategory" onchange="window.inventoryCategoryFilter=this.value;renderProducts()">'+categoryOptions+'</select><div class="inventory-count">মোট পণ্য '+db.products.length+'টি · এই তালিকায় '+products.length+'টি</div></div>';
+  const cards=products.map(p=>{const cat=p.category||'অন্যান্য';return '<article class="product-card"><div class="product-card-head"><div class="product-symbol">'+(icons[cat]||'📦')+'</div><div style="min-width:0;flex:1"><div class="product-name">'+esc(p.name)+'</div><div class="muted">'+esc(cat)+' · '+esc(p.unit||'পিস')+(p.barcode?' · '+esc(p.barcode):'')+'</div></div><span class="pill">স্টক '+Number(p.stock||0)+'</span></div><div class="price-grid"><div class="price-box"><label>ক্রয়মূল্য (৳)</label><input aria-label="'+esc(p.name)+' ক্রয়মূল্য" type="number" min="0" step="any" value="'+Number(p.buy||0)+'" onchange="savePresetPrice('+JSON.stringify(p.id)+',\'buy\',this.value)"></div><div class="price-box"><label>বিক্রয়মূল্য (৳)</label><input aria-label="'+esc(p.name)+' বিক্রয়মূল্য" type="number" min="0" step="any" value="'+Number(p.sell||0)+'" onchange="savePresetPrice('+JSON.stringify(p.id)+',\'sell\',this.value)"></div></div><div class="product-foot"><span>একক: '+esc(p.unit||'পিস')+'</span><span class="price-saved" id="priceSaved-'+esc(p.id)+'"></span></div></article>';}).join('');
+  el.innerHTML=controls+'<div class="product-grid">'+(cards||'<p class="note">এই বিভাগে কোনো পণ্য পাওয়া যায়নি।</p>')+'</div>';
+ };
+ const style=document.createElement('style');style.textContent='#products .panel:first-child>button[onclick="openProduct()"]{display:none}#products .panel:first-child .note{margin:8px 0 0}';document.head.appendChild(style);
+ window.renderProducts();
+})();
