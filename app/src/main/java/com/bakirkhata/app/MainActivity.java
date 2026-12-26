@@ -320,6 +320,36 @@ public class MainActivity extends Activity {
         return isOwner || Boolean.TRUE.equals(staffPermissions.get(permission));
     }
 
+
+    private void showBackupEmailSettings() {
+        if (!isOwner || auth.getCurrentUser() == null) { toast("শুধু মালিক এই কাজ করতে পারবেন"); return; }
+        base("ব্যাকআপ ইমেইল", "এই ইমেইলটি মালিকের ব্যাকআপ যোগাযোগের জন্য রাখা হবে; লগইন ইমেইল বদলাবে না।");
+        EditText backup = field("নতুন ব্যাকআপ ইমেইল", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        EditText ownerPassword = field("নিশ্চিত করতে মালিকের বর্তমান পাসওয়ার্ড", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        cloud.collection("users").document(storeId).get().addOnSuccessListener(doc -> {
+            String current = doc.getString("backupEmail");
+            if (current != null) backup.setText(current);
+        });
+        button("ব্যাকআপ ইমেইল সংরক্ষণ", () -> {
+            String address = backup.getText().toString().trim();
+            String pass = ownerPassword.getText().toString();
+            if (!address.matches("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$") || pass.isEmpty()) {
+                toast("সঠিক ইমেইল ও বর্তমান পাসওয়ার্ড দিন"); return;
+            }
+            String loginEmail = auth.getCurrentUser().getEmail();
+            if (loginEmail == null) { toast("লগইন ইমেইল পাওয়া যায়নি"); return; }
+            com.google.firebase.auth.AuthCredential credential =
+                com.google.firebase.auth.EmailAuthProvider.getCredential(loginEmail, pass);
+            auth.getCurrentUser().reauthenticate(credential)
+                .addOnSuccessListener(v -> cloud.collection("users").document(storeId)
+                    .update("backupEmail", address, "backupEmailUpdatedAt", System.currentTimeMillis())
+                    .addOnSuccessListener(done -> { toast("ব্যাকআপ ইমেইল সংরক্ষিত হয়েছে"); showHome(); })
+                    .addOnFailureListener(e -> toast("ইমেইল সংরক্ষণ হয়নি: " + e.getLocalizedMessage())))
+                .addOnFailureListener(e -> toast("পাসওয়ার্ড যাচাই হয়নি: " + e.getLocalizedMessage()));
+        });
+        button("ফিরে যান", this::showHome);
+    }
+
     private void showHome() {
         base("বাকির খাতা", "দোকানের হিসাব • অফলাইনে স্থানীয়ভাবে সংরক্ষণ");
         double[] outstanding = ledger.getOutstandingTotals(storeId);
@@ -328,6 +358,7 @@ public class MainActivity extends Activity {
         TextView payable = text("মোট দেবো: ৳" + String.format(Locale.US, "%.2f", outstanding[1]), 20, true);
         payable.setTextColor(0xFF2E7D32); page.addView(payable);
         if (isOwner) {
+            button("মালিকের ব্যাকআপ ইমেইল পরিবর্তন", this::showBackupEmailSettings);
             page.addView(text("দোকানের কর্মচারী কোড (এই কোড কর্মচারীকে দিন):", 14, true));
             page.addView(text(storeId, 12, false));
             button("কর্মচারীর অনুরোধ দেখুন / অনুমতি দিন", this::showStaffRequests);
