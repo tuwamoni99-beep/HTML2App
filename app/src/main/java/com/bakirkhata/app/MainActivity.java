@@ -126,6 +126,11 @@ public class MainActivity extends Activity {
 
     private void showHome() {
         base("বাকির খাতা", "দোকানের হিসাব • অফলাইনে স্থানীয়ভাবে সংরক্ষণ");
+        double[] outstanding = ledger.getOutstandingTotals(storeId);
+        TextView receivable = text("মোট পাবো: ৳" + String.format(Locale.US, "%.2f", outstanding[0]), 20, true);
+        receivable.setTextColor(0xFFC62828); page.addView(receivable);
+        TextView payable = text("মোট দেবো: ৳" + String.format(Locale.US, "%.2f", outstanding[1]), 20, true);
+        payable.setTextColor(0xFF2E7D32); page.addView(payable);
         button("কাস্টমার তালিকা", () -> showParties("CUSTOMER"));
         button("＋ নতুন কাস্টমার", () -> showPartyForm("CUSTOMER"));
         button("সাপ্লায়ার তালিকা", () -> showParties("SUPPLIER"));
