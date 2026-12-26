@@ -37,6 +37,8 @@ public class MainActivity extends Activity {
     private String storeId;
     private boolean isOwner;
     private java.util.Map<String, Boolean> staffPermissions = new java.util.HashMap<>();
+    private boolean cloudSyncInProgress = false;
+    private boolean suppressNextHomeSync = false;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -388,6 +390,107 @@ public class MainActivity extends Activity {
         if (isOwner || can("backup")) button("হিসাবের ব্যাকআপ CSV ফাইল তৈরি", this::createCsvBackup);
         page.addView(text("টাকা ও পয়সাসহ দশমিক অঙ্ক রাখা যাবে। এই পর্যায়ে কাস্টমার/সাপ্লায়ারের নাম, ফোন, ঠিকানা ও প্রারম্ভিক ব্যালেন্স ফোনে সংরক্ষণ হয়। ক্লাউড সিঙ্ক, বিক্রি, ক্রয়, স্টক ও ক্যাশবক্স এখনো সম্পূর্ণ হয়নি।", 13, false));
         button("লগআউট", () -> { auth.signOut(); storeId = null; showAuth(); });
+        if (suppressNextHomeSync) suppressNextHomeSync = false;
+        else syncCloudLedger();
+    }
+
+
+    private boolean canReadCloudCollection(String collection) {
+        if (isOwner) return true;
+        if ("parties".equals(collection))
+            return can("parties") || can("sales") || can("purchases") || can("payments") || can("reports");
+        if ("products".equals(collection))
+            return can("products") || can("sales") || can("purchases") || can("reports");
+        if ("transactions".equals(collection))
+            return can("sales") || can("purchases") || can("reports");
+        if ("partyPayments".equals(collection)) return can("payments") || can("reports");
+        if ("cashEntries".equals(collection)) return can("cashbox") || can("reports");
+        return false;
+    }
+
+    private boolean canWriteCloudDocument(String collection, java.util.Map<String,Object> data) {
+        if (isOwner) return true;
+        if ("parties".equals(collection)) return can("parties");
+        if ("products".equals(collection)) return can("products") || can("sales") || can("purchases");
+        if ("transactions".equals(collection)) {
+            String type = String.valueOf(data.get("type"));
+            return "SALE".equals(type) ? can("sales") : ("PURCHASE".equals(type) && can("purchases"));
+        }
+        if ("partyPayments".equals(collection)) return can("payments");
+        if ("cashEntries".equals(collection)) return can("cashbox");
+        return false;
+    }
+
+    private void syncCloudLedger() {
+        if (cloudSyncInProgress || auth == null || auth.getCurrentUser() == null
+                || storeId == null || storeId.trim().isEmpty()) return;
+        cloudSyncInProgress = true;
+        String[] collections = {"parties", "products", "transactions", "partyPayments", "cashEntries"};
+        syncUploadCollection(collections, 0, () ->
+                syncDownloadCollection(collections, 0, () -> {
+                    cloudSyncInProgress = false;
+                    suppressNextHomeSync = true;
+                    showHome();
+                }));
+    }
+
+    private void syncUploadCollection(String[] collections, int index, Runnable done) {
+        if (index >= collections.length) { done.run(); return; }
+        String collection = collections[index];
+        java.util.Map<String, java.util.List<java.util.Map<String,Object>>> pending =
+                ledger.getPendingCloudDocuments(storeId);
+        java.util.List<java.util.Map<String,Object>> docs = pending.get(collection);
+        java.util.List<java.util.Map<String,Object>> permitted = new java.util.ArrayList<>();
+        if (docs != null) for (java.util.Map<String,Object> doc : docs)
+            if (canWriteCloudDocument(collection, doc)) permitted.add(doc);
+        syncUploadChunk(collection, permitted, 0, () ->
+                syncUploadCollection(collections, index + 1, done));
+    }
+
+    private void syncUploadChunk(String collection,
+            java.util.List<java.util.Map<String,Object>> docs, int offset, Runnable done) {
+        if (offset >= docs.size()) { done.run(); return; }
+        int end = Math.min(offset + 400, docs.size());
+        com.google.firebase.firestore.WriteBatch batch = cloud.batch();
+        for (int i = offset; i < end; i++) {
+            java.util.Map<String,Object> doc = docs.get(i);
+            String id = String.valueOf(doc.get("id"));
+            batch.set(cloud.collection("stores").document(storeId)
+                    .collection(collection).document(id), doc);
+        }
+        batch.commit().addOnSuccessListener(v -> {
+            for (int i = offset; i < end; i++)
+                ledger.markCloudDocumentSynced(collection, String.valueOf(docs.get(i).get("id")));
+            syncUploadChunk(collection, docs, end, done);
+        }).addOnFailureListener(e -> failCloudSync("ক্লাউডে হিসাব পাঠানো যায়নি", e));
+    }
+
+    private void syncDownloadCollection(String[] collections, int index, Runnable done) {
+        if (index >= collections.length) { done.run(); return; }
+        String collection = collections[index];
+        if (!canReadCloudCollection(collection)) {
+            syncDownloadCollection(collections, index + 1, done);
+            return;
+        }
+        cloud.collection("stores").document(storeId).collection(collection).get()
+            .addOnSuccessListener(snapshot -> {
+                for (com.google.firebase.firestore.DocumentSnapshot doc : snapshot.getDocuments()) {
+                    java.util.Map<String,Object> data = doc.getData();
+                    if (data != null) {
+                        if (!data.containsKey("id")) data.put("id", doc.getId());
+                        ledger.applyCloudDocument(collection, data);
+                    }
+                }
+                syncDownloadCollection(collections, index + 1, done);
+            })
+            .addOnFailureListener(e -> failCloudSync("অন্য ফোনের হিসাব আনা যায়নি", e));
+    }
+
+    private void failCloudSync(String message, Exception error) {
+        cloudSyncInProgress = false;
+        String detail = error == null ? "অজানা সমস্যা" : error.getClass().getSimpleName()
+                + ": " + String.valueOf(error.getLocalizedMessage());
+        toast(message + " — " + detail + "। ইন্টারনেট ফিরে এলে আবার চেষ্টা করুন।");
     }
 
     private void showPartyForm(String type) {
