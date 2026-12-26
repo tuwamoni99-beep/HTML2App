@@ -3,7 +3,7 @@ package com.bakirkhata.app;
 import android.app.Activity;
 import android.os.Bundle;
 import android.graphics.Typeface;
-import android.view.Gravity;
+import android.text.InputType;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
@@ -11,31 +11,35 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.text.InputType;
 
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.firestore.FirebaseFirestore;
-import com.google.firebase.firestore.SetOptions;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.Locale;
+import java.util.UUID;
 
 public class MainActivity extends Activity {
     private FirebaseAuth auth;
-    private FirebaseFirestore db;
+    private FirebaseFirestore cloud;
+    private LedgerDatabase ledger;
     private LinearLayout page;
-    private EditText email, password, storeName;
+    private EditText email, password;
+    private String storeId;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         try {
             FirebaseApp.initializeApp(this);
             auth = FirebaseAuth.getInstance();
-            db = FirebaseFirestore.getInstance();
-            showAuth();
+            cloud = FirebaseFirestore.getInstance();
+            ledger = new LedgerDatabase(this);
+            if (auth.getCurrentUser() != null) {
+                storeId = auth.getCurrentUser().getUid();
+                showHome();
+            } else showAuth();
         } catch (Exception e) {
-            showMessage("Firebase চালু করা যায়নি। কনফিগারেশন পরীক্ষা প্রয়োজন।");
+            showMessage("অ্যাপ চালু করা যায়নি: " + e.getLocalizedMessage());
         }
     }
 
@@ -43,8 +47,7 @@ public class MainActivity extends Activity {
 
     private TextView text(String value, int size, boolean bold) {
         TextView t = new TextView(this);
-        t.setText(value); t.setTextSize(size);
-        t.setTextColor(0xFF202124);
+        t.setText(value); t.setTextSize(size); t.setTextColor(0xFF202124);
         if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         t.setPadding(0, dp(8), 0, dp(8));
         return t;
@@ -54,11 +57,11 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(22), dp(30), dp(22), dp(24));
+        page.setPadding(dp(20), dp(24), dp(20), dp(24));
         page.setBackgroundColor(0xFFF7F8FA);
         scroll.addView(page);
         setContentView(scroll);
-        TextView heading = text(title, 27, true);
+        TextView heading = text(title, 26, true);
         heading.setTextColor(0xFF176B45);
         page.addView(heading);
         page.addView(text(subtitle, 14, false));
@@ -66,23 +69,18 @@ public class MainActivity extends Activity {
 
     private EditText field(String hint, int type) {
         EditText e = new EditText(this);
-        e.setSingleLine(true); e.setHint(hint); e.setTextSize(16);
-        e.setInputType(type);
-        e.setPadding(dp(14), dp(10), dp(14), dp(10));
+        e.setSingleLine(true); e.setHint(hint); e.setTextSize(16); e.setInputType(type);
+        e.setPadding(dp(12), dp(8), dp(12), dp(8));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, dp(8), 0, dp(8));
-        page.addView(e, lp);
+        lp.setMargins(0, dp(5), 0, dp(5)); page.addView(e, lp);
         return e;
     }
 
     private Button button(String label, Runnable action) {
-        Button b = new Button(this);
-        b.setText(label); b.setAllCaps(false);
+        Button b = new Button(this); b.setText(label); b.setAllCaps(false);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, dp(7), 0, dp(7));
-        page.addView(b, lp);
-        b.setOnClickListener(v -> action.run());
-        return b;
+        lp.setMargins(0, dp(5), 0, dp(5)); page.addView(b, lp);
+        b.setOnClickListener(v -> action.run()); return b;
     }
 
     private void showAuth() {
@@ -92,7 +90,7 @@ public class MainActivity extends Activity {
         password = field("পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         button("লগইন", this::login);
         button("নতুন মালিক অ্যাকাউন্ট তৈরি", this::registerOwner);
-        page.addView(text("নোট: এই প্রাথমিক সংস্করণে ইমেইল/পাসওয়ার্ড লগইন সংযুক্ত করা হয়েছে। দোকানের হিসাবের মডিউলগুলো পরবর্তী ধাপে যোগ হবে।", 12, false));
+        page.addView(text("এটি প্রাথমিক নির্মাণ সংস্করণ। পূর্ণ হিসাবের আগে নিরাপত্তা ও সিঙ্ক পরীক্ষা বাকি।", 12, false));
     }
 
     private boolean valid() {
@@ -106,33 +104,74 @@ public class MainActivity extends Activity {
     private void login() {
         if (!valid()) return;
         auth.signInWithEmailAndPassword(email.getText().toString().trim(), password.getText().toString())
-            .addOnSuccessListener(r -> showHome())
-            .addOnFailureListener(e -> Toast.makeText(this, "লগইন হয়নি: " + e.getLocalizedMessage(), Toast.LENGTH_LONG).show());
+            .addOnSuccessListener(r -> { storeId = auth.getCurrentUser().getUid(); showHome(); })
+            .addOnFailureListener(e -> toast("লগইন হয়নি: " + e.getLocalizedMessage()));
     }
 
     private void registerOwner() {
         if (!valid()) return;
         auth.createUserWithEmailAndPassword(email.getText().toString().trim(), password.getText().toString())
             .addOnSuccessListener(r -> {
-                Map<String,Object> profile = new HashMap<>();
-                profile.put("email", email.getText().toString().trim());
-                profile.put("role", "owner");
-                profile.put("createdAt", System.currentTimeMillis());
-                db.collection("users").document(auth.getCurrentUser().getUid()).set(profile, SetOptions.merge())
-                    .addOnSuccessListener(v -> showHome())
-                    .addOnFailureListener(e -> Toast.makeText(this, "প্রোফাইল সংরক্ষণ হয়নি: " + e.getLocalizedMessage(), Toast.LENGTH_LONG).show());
+                storeId = auth.getCurrentUser().getUid();
+                cloud.collection("users").document(storeId).set(new java.util.HashMap<String,Object>() {{
+                    put("email", auth.getCurrentUser().getEmail()); put("role", "owner");
+                    put("createdAt", System.currentTimeMillis());
+                }}).addOnSuccessListener(v -> showHome())
+                  .addOnFailureListener(e -> toast("প্রোফাইল সংরক্ষণ হয়নি। Firestore Rules এখনো বন্ধ থাকতে পারে।"));
             })
-            .addOnFailureListener(e -> Toast.makeText(this, "অ্যাকাউন্ট তৈরি হয়নি: " + e.getLocalizedMessage(), Toast.LENGTH_LONG).show());
+            .addOnFailureListener(e -> toast("অ্যাকাউন্ট তৈরি হয়নি: " + e.getLocalizedMessage()));
     }
 
     private void showHome() {
-        base("বাকির খাতা", "Firebase-এ মালিক হিসেবে প্রবেশ সফল হয়েছে");
-        page.addView(text("পরবর্তী ধাপ: কাস্টমার, সাপ্লায়ার, পণ্য, বিক্রি, ক্রয়, স্টক ও ক্যাশবক্স মডিউল যোগ করা।", 16, false));
-        page.addView(text("এই সংস্করণটি এখনো পূর্ণাঙ্গ দোকান-হিসাব অ্যাপ নয়। বাস্তব হিসাব এখানে সংরক্ষণ করবেন না।", 14, true));
-        button("লগআউট", () -> { auth.signOut(); showAuth(); });
+        base("বাকির খাতা", "দোকানের হিসাব • অফলাইনে স্থানীয়ভাবে সংরক্ষণ");
+        button("কাস্টমার তালিকা", () -> showParties("CUSTOMER"));
+        button("＋ নতুন কাস্টমার", () -> showPartyForm("CUSTOMER"));
+        button("সাপ্লায়ার তালিকা", () -> showParties("SUPPLIER"));
+        button("＋ নতুন সাপ্লায়ার", () -> showPartyForm("SUPPLIER"));
+        page.addView(text("টাকা ও পয়সাসহ দশমিক অঙ্ক রাখা যাবে। এই পর্যায়ে কাস্টমার/সাপ্লায়ারের নাম, ফোন, ঠিকানা ও প্রারম্ভিক ব্যালেন্স ফোনে সংরক্ষণ হয়। ক্লাউড সিঙ্ক, বিক্রি, ক্রয়, স্টক ও ক্যাশবক্স এখনো সম্পূর্ণ হয়নি।", 13, false));
+        button("লগআউট", () -> { auth.signOut(); storeId = null; showAuth(); });
     }
 
-    private void showMessage(String message) {
-        base("বাকির খাতা", message);
+    private void showPartyForm(String type) {
+        boolean customer = "CUSTOMER".equals(type);
+        base(customer ? "নতুন কাস্টমার" : "নতুন সাপ্লায়ার", "প্রারম্ভিক পাওনা/দেনা থাকলে লিখুন; না থাকলে ০ দিন।");
+        EditText name = field("নাম (অবশ্যই দিতে হবে)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        EditText phone = field("মোবাইল নম্বর", InputType.TYPE_CLASS_PHONE);
+        EditText address = field("ঠিকানা", InputType.TYPE_CLASS_TEXT);
+        EditText balance = field("প্রারম্ভিক টাকা (যেমন 125.50)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        balance.setText("0");
+        button("সংরক্ষণ", () -> {
+            String n = name.getText().toString().trim();
+            if (n.isEmpty()) { toast("নাম লিখুন"); return; }
+            double amount;
+            try { amount = Double.parseDouble(balance.getText().toString().trim()); }
+            catch (Exception ex) { toast("টাকার অঙ্ক সঠিকভাবে লিখুন"); return; }
+            if (amount < 0) { toast("ঋণাত্মক অঙ্ক দেবেন না"); return; }
+            long now = System.currentTimeMillis();
+            long saved = ledger.saveParty(UUID.randomUUID().toString(), storeId, type, n,
+                    phone.getText().toString().trim(), address.getText().toString().trim(), amount, now);
+            if (saved == -1) toast("সংরক্ষণ হয়নি, আবার চেষ্টা করুন");
+            else { toast(customer ? "কাস্টমার সংরক্ষিত হয়েছে" : "সাপ্লায়ার সংরক্ষিত হয়েছে"); showParties(type); }
+        });
+        button("ফিরে যান", this::showHome);
     }
+
+    private void showParties(String type) {
+        boolean customer = "CUSTOMER".equals(type);
+        base(customer ? "কাস্টমার তালিকা" : "সাপ্লায়ার তালিকা", "এই তালিকা শুধু এই ফোনে সংরক্ষিত তথ্য দেখায়।");
+        java.util.List<LedgerDatabase.Party> parties = ledger.getParties(storeId, type);
+        if (parties.isEmpty()) page.addView(text("এখনো কোনো নাম যোগ করা হয়নি।", 16, false));
+        for (LedgerDatabase.Party p : parties) {
+            page.addView(text(p.name, 18, true));
+            page.addView(text((p.phone == null || p.phone.isEmpty() ? "ফোন দেওয়া হয়নি" : p.phone)
+                    + "  •  প্রারম্ভিক অঙ্ক: ৳" + String.format(Locale.US, "%.2f", p.openingBalance), 14, false));
+            if (p.address != null && !p.address.isEmpty()) page.addView(text(p.address, 13, false));
+            TextView line = text("────────────────────────", 12, false); page.addView(line);
+        }
+        button(customer ? "＋ নতুন কাস্টমার" : "＋ নতুন সাপ্লায়ার", () -> showPartyForm(type));
+        button("হোমে ফিরুন", this::showHome);
+    }
+
+    private void toast(String value) { Toast.makeText(this, value, Toast.LENGTH_LONG).show(); }
+    private void showMessage(String message) { base("বাকির খাতা", message); }
 }
