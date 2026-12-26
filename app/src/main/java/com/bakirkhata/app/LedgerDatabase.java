@@ -12,7 +12,7 @@ import java.util.List;
 /** Offline-first local database for the shop ledger. */
 public final class LedgerDatabase extends SQLiteOpenHelper {
     private static final String DB_NAME = "bakir_khata.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
 
     public LedgerDatabase(Context context) {
         super(context, DB_NAME, null, DB_VERSION);
@@ -55,10 +55,21 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
                 "id TEXT PRIMARY KEY, store_id TEXT NOT NULL, type TEXT NOT NULL," +
                 "amount REAL NOT NULL, note TEXT, occurred_at INTEGER NOT NULL," +
                 "created_at INTEGER NOT NULL, sync_state TEXT NOT NULL DEFAULT 'PENDING')");
+        createPaymentsTable(db);
+    }
+
+    private void createPaymentsTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS party_payments (" +
+                "id TEXT PRIMARY KEY, store_id TEXT NOT NULL, party_id TEXT NOT NULL," +
+                "party_type TEXT NOT NULL CHECK(party_type IN ('CUSTOMER','SUPPLIER'))," +
+                "amount REAL NOT NULL CHECK(amount > 0), note TEXT, occurred_at INTEGER NOT NULL," +
+                "created_at INTEGER NOT NULL, sync_state TEXT NOT NULL DEFAULT 'PENDING')");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_party_payments_store_date ON party_payments(store_id,occurred_at)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_party_payments_party ON party_payments(party_id,occurred_at)");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Add non-destructive schema migrations here when the schema changes.
+        if (oldVersion < 2) createPaymentsTable(db);
     }
 
     public long saveParty(String id, String storeId, String type, String name,
@@ -148,15 +159,62 @@ public final class LedgerDatabase extends SQLiteOpenHelper {
     /** Returns [customer receivable, supplier payable] from opening balances and saved trades. */
     public double[] getOutstandingTotals(String storeId) {
         double receivable = 0, payable = 0;
-        String customers = "SELECT COALESCE(SUM(opening_balance),0) FROM parties WHERE store_id=? AND type='CUSTOMER'";
-        String suppliers = "SELECT COALESCE(SUM(opening_balance),0) FROM parties WHERE store_id=? AND type='SUPPLIER'";
-        String sales = "SELECT COALESCE(SUM(total-paid),0) FROM transactions WHERE store_id=? AND type='SALE'";
-        String purchases = "SELECT COALESCE(SUM(total-paid),0) FROM transactions WHERE store_id=? AND type='PURCHASE'";
-        try (Cursor x=getReadableDatabase().rawQuery(customers,new String[]{storeId})) { if(x.moveToFirst()) receivable=x.getDouble(0); }
-        try (Cursor x=getReadableDatabase().rawQuery(suppliers,new String[]{storeId})) { if(x.moveToFirst()) payable=x.getDouble(0); }
-        try (Cursor x=getReadableDatabase().rawQuery(sales,new String[]{storeId})) { if(x.moveToFirst()) receivable+=x.getDouble(0); }
-        try (Cursor x=getReadableDatabase().rawQuery(purchases,new String[]{storeId})) { if(x.moveToFirst()) payable+=x.getDouble(0); }
+        receivable = getTypeOutstanding(storeId, "CUSTOMER");
+        payable = getTypeOutstanding(storeId, "SUPPLIER");
         return new double[]{receivable,payable};
+    }
+
+
+    private double getTypeOutstanding(String storeId, String partyType) {
+        String txType = "CUSTOMER".equals(partyType) ? "SALE" : "PURCHASE";
+        double opening = 0, trades = 0, payments = 0;
+        try (Cursor x = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(opening_balance),0) FROM parties WHERE store_id=? AND type=?",
+                new String[]{storeId, partyType})) { if (x.moveToFirst()) opening = x.getDouble(0); }
+        try (Cursor x = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(total-paid),0) FROM transactions WHERE store_id=? AND type=?",
+                new String[]{storeId, txType})) { if (x.moveToFirst()) trades = x.getDouble(0); }
+        try (Cursor x = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(amount),0) FROM party_payments WHERE store_id=? AND party_type=?",
+                new String[]{storeId, partyType})) { if (x.moveToFirst()) payments = x.getDouble(0); }
+        return opening + trades - payments;
+    }
+
+    public double getPartyOutstanding(String storeId, String partyId, String partyType) {
+        String txType = "CUSTOMER".equals(partyType) ? "SALE" : "PURCHASE";
+        double opening = 0, trades = 0, payments = 0;
+        try (Cursor x = getReadableDatabase().rawQuery(
+                "SELECT opening_balance FROM parties WHERE id=? AND store_id=? AND type=?",
+                new String[]{partyId, storeId, partyType})) { if (x.moveToFirst()) opening = x.getDouble(0); }
+        try (Cursor x = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(total-paid),0) FROM transactions WHERE party_id=? AND store_id=? AND type=?",
+                new String[]{partyId, storeId, txType})) { if (x.moveToFirst()) trades = x.getDouble(0); }
+        try (Cursor x = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(amount),0) FROM party_payments WHERE party_id=? AND store_id=?",
+                new String[]{partyId, storeId})) { if (x.moveToFirst()) payments = x.getDouble(0); }
+        return opening + trades - payments;
+    }
+
+    public long savePartyPayment(String id, String storeId, String partyId, String partyType,
+                                 double amount, String note, long now) {
+        if (!"CUSTOMER".equals(partyType) && !"SUPPLIER".equals(partyType))
+            throw new IllegalArgumentException("অ্যাকাউন্টের ধরন সঠিক নয়");
+        if (amount <= 0) throw new IllegalArgumentException("টাকার অঙ্ক শূন্যের বেশি দিন");
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            double outstanding = getPartyOutstanding(storeId, partyId, partyType);
+            if (outstanding < -0.000001) throw new IllegalStateException("এই খাতায় আগের হিসাবের গড়মিল আছে");
+            if (amount > outstanding + 0.000001)
+                throw new IllegalArgumentException("পরিশোধের অঙ্ক বকেয়া টাকার বেশি হতে পারবে না");
+            ContentValues values = new ContentValues();
+            values.put("id", id); values.put("store_id", storeId); values.put("party_id", partyId);
+            values.put("party_type", partyType); values.put("amount", amount); values.put("note", note);
+            values.put("occurred_at", now); values.put("created_at", now); values.put("sync_state", "PENDING");
+            long result = db.insertOrThrow("party_payments", null, values);
+            db.setTransactionSuccessful();
+            return result;
+        } finally { db.endTransaction(); }
     }
 
     public List<LedgerTransaction> getRecentTransactions(String storeId, int limit) {
