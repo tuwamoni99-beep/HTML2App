@@ -134,6 +134,7 @@ public class MainActivity extends Activity {
         button("＋ নতুন পণ্য যোগ", this::showProductForm);
         button("＋ কাস্টমারের কাছে বিক্রি", () -> showTransactionForm("SALE"));
         button("＋ সাপ্লায়ারের কাছ থেকে ক্রয়", () -> showTransactionForm("PURCHASE"));
+        button("লেনদেনের তালিকা", this::showTransactionHistory);
         page.addView(text("টাকা ও পয়সাসহ দশমিক অঙ্ক রাখা যাবে। এই পর্যায়ে কাস্টমার/সাপ্লায়ারের নাম, ফোন, ঠিকানা ও প্রারম্ভিক ব্যালেন্স ফোনে সংরক্ষণ হয়। ক্লাউড সিঙ্ক, বিক্রি, ক্রয়, স্টক ও ক্যাশবক্স এখনো সম্পূর্ণ হয়নি।", 13, false));
         button("লগআউট", () -> { auth.signOut(); storeId = null; showAuth(); });
     }
@@ -225,6 +226,25 @@ public class MainActivity extends Activity {
         button("হোমে ফিরুন", this::showHome);
     }
 
+
+
+    private void showTransactionHistory() {
+        base("লেনদেনের তালিকা", "সর্বশেষ ৫০টি বিক্রি ও ক্রয়ের হিসাব");
+        java.util.List<LedgerDatabase.LedgerTransaction> items = ledger.getRecentTransactions(storeId, 50);
+        if (items.isEmpty()) page.addView(text("এখনো কোনো লেনদেন নেই।", 15, false));
+        java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("dd-MM-yyyy HH:mm", java.util.Locale.getDefault());
+        for (LedgerDatabase.LedgerTransaction t : items) {
+            boolean sale = "SALE".equals(t.type);
+            page.addView(text((sale ? "বিক্রি • " : "ক্রয় • ") + t.partyName, 17, true));
+            page.addView(text(t.productName + " × " + String.format(Locale.US, "%.2f", t.quantity), 14, false));
+            page.addView(text("মোট ৳" + String.format(Locale.US, "%.2f", t.total)
+                    + "  |  পরিশোধ ৳" + String.format(Locale.US, "%.2f", t.paid)
+                    + "  |  বাকি ৳" + String.format(Locale.US, "%.2f", t.total-t.paid), 14, false));
+            page.addView(text(fmt.format(new java.util.Date(t.occurredAt)), 12, false));
+            page.addView(text("────────────────────────", 12, false));
+        }
+        button("হোমে ফিরুন", this::showHome);
+    }
 
     private void showTransactionForm(String type) {
         boolean sale = "SALE".equals(type);
