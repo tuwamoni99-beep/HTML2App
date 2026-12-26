@@ -1,0 +1,110 @@
+package com.bakirkhata.app;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Offline-first local ledger store. Firestore sync will use the sync_state
+ * columns; local writes must remain available when the network is unavailable.
+ */
+public final class LedgerDatabase extends SQLiteOpenHelper {
+    private static final String DB_NAME = "bakir_khata.db";
+    private static final int DB_VERSION = 1;
+
+    public LedgerDatabase(Context context) {
+        super(context, DB_NAME, null, DB_VERSION);
+    }
+
+    @Override public void onCreate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE parties (" +
+                "id TEXT PRIMARY KEY, store_id TEXT NOT NULL, type TEXT NOT NULL CHECK(type IN ('CUSTOMER','SUPPLIER'))," +
+                "name TEXT NOT NULL, phone TEXT, address TEXT, opening_balance REAL NOT NULL DEFAULT 0," +
+                "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, sync_state TEXT NOT NULL DEFAULT 'PENDING')");
+        db.execSQL("CREATE INDEX idx_parties_store_type ON parties(store_id,type,name)");
+
+        db.execSQL("CREATE TABLE products (" +
+                "id TEXT PRIMARY KEY, store_id TEXT NOT NULL, name TEXT NOT NULL, barcode TEXT," +
+                "unit TEXT NOT NULL DEFAULT 'পিস', purchase_price REAL NOT NULL DEFAULT 0," +
+                "sale_price REAL NOT NULL DEFAULT 0, stock REAL NOT NULL DEFAULT 0," +
+                "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, sync_state TEXT NOT NULL DEFAULT 'PENDING')");
+        db.execSQL("CREATE INDEX idx_products_store_name ON products(store_id,name)");
+        db.execSQL("CREATE INDEX idx_products_barcode ON products(store_id,barcode)");
+
+        db.execSQL("CREATE TABLE transactions (" +
+                "id TEXT PRIMARY KEY, store_id TEXT NOT NULL, party_id TEXT, type TEXT NOT NULL," +
+                "total REAL NOT NULL DEFAULT 0, paid REAL NOT NULL DEFAULT 0, note TEXT," +
+                "occurred_at INTEGER NOT NULL, created_at INTEGER NOT NULL, sync_state TEXT NOT NULL DEFAULT 'PENDING')");
+        db.execSQL("CREATE INDEX idx_transactions_store_date ON transactions(store_id,occurred_at)");
+        db.execSQL("CREATE INDEX idx_transactions_party ON transactions(party_id,occurred_at)");
+
+        db.execSQL("CREATE TABLE transaction_items (" +
+                "id TEXT PRIMARY KEY, transaction_id TEXT NOT NULL, product_id TEXT NOT NULL," +
+                "product_name TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL," +
+                "line_total REAL NOT NULL, FOREIGN KEY(transaction_id) REFERENCES transactions(id) ON DELETE CASCADE)");
+        db.execSQL("CREATE INDEX idx_items_transaction ON transaction_items(transaction_id)");
+
+        db.execSQL("CREATE TABLE cash_entries (" +
+                "id TEXT PRIMARY KEY, store_id TEXT NOT NULL, type TEXT NOT NULL," +
+                "amount REAL NOT NULL, note TEXT, occurred_at INTEGER NOT NULL," +
+                "created_at INTEGER NOT NULL, sync_state TEXT NOT NULL DEFAULT 'PENDING')");
+    }
+
+    @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        // Future schema migrations must be added here without deleting user data.
+    }
+
+    public long saveParty(String id, String storeId, String type, String name,
+                          String phone, String address, double openingBalance, long now) {
+        if (!"CUSTOMER".equals(type) && !"SUPPLIER".equals(type)) {
+            throw new IllegalArgumentException("Party type must be CUSTOMER or SUPPLIER");
+        }
+        ContentValues values = new ContentValues();
+        values.put("id", id);
+        values.put("store_id", storeId);
+        values.put("type", type);
+        values.put("name", name.trim());
+        values.put("phone", phone);
+        values.put("address", address);
+        values.put("opening_balance", openingBalance);
+        values.put("created_at", now);
+        values.put("updated_at", now);
+        values.put("sync_state", "PENDING");
+        return getWritableDatabase().insertWithOnConflict("parties", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public List<Party> getParties(String storeId, String type) {
+        List<Party> result = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().query("parties",
+                new String[]{"id", "name", "phone", "address", "opening_balance"},
+                "store_id=? AND type=?", new String[]{storeId, type},
+                null, null, "name COLLATE NOCASE ASC")) {
+            while (c.moveToNext()) {
+                result.add(new Party(c.getString(0), c.getString(1), c.getString(2),
+                        c.getString(3), c.getDouble(4)));
+            }
+        }
+        return result;
+    }
+
+    public static final class Party {
+        public final String id;
+        public final String name;
+        public final String phone;
+        public final String address;
+        public final double openingBalance;
+
+        Party(String id, String name, String phone, String address, double openingBalance) {
+            this.id = id;
+            this.name = name;
+            this.phone = phone;
+            this.address = address;
+            this.openingBalance = openingBalance;
+        }
+    }
+}
